@@ -6,6 +6,7 @@ import '../controllers/utang_piutang_controller.dart';
 import '../models/utang_piutang_model.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/currency_format.dart';
+import '../utils/monthly_freeze_guard.dart';
 import 'kelola_akun_screen.dart';
 
 class FormUtangPiutangScreen extends ConsumerStatefulWidget {
@@ -274,7 +275,7 @@ class _FormUtangPiutangScreenState
     return res;
   }
 
-  void _simpanData() {
+  Future<void> _simpanData() async {
     final pihakFormatted = _autoFormatText(_pihakController.text);
     final catatanFormatted = _autoFormatText(_catatanController.text);
 
@@ -285,6 +286,22 @@ class _FormUtangPiutangScreenState
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Isi field wajib!')));
       return;
+    }
+
+    final jenis = widget.tipe == TipeUtangPiutang.utang ? 'utang' : 'piutang';
+    final shouldCheckFreeze =
+        widget.dataEdit == null || widget.dataEdit!.isLunas;
+    if (shouldCheckFreeze) {
+      final confirmed = await MonthlyFreezeGuard.confirmModification(
+        context,
+        waktu: widget.dataEdit?.waktu ?? _waktu,
+        additionalDate: _waktu,
+        actionLabel: widget.dataEdit != null
+            ? 'mengubah catatan $jenis ini'
+            : 'menambahkan catatan $jenis pada bulan beku',
+        itemDescription: pihakFormatted,
+      );
+      if (!confirmed || !mounted) return;
     }
 
     final nominal = double.parse(_nominalController.text.replaceAll('.', ''));
@@ -299,6 +316,7 @@ class _FormUtangPiutangScreenState
       akunId: _selectedAkunId,
       waktu: _waktu,
       tenggatWaktu: _tenggatWaktu,
+      tanggalPelunasan: widget.dataEdit?.tanggalPelunasan,
       catatan: catatanFormatted,
       isLunas: widget.dataEdit?.isLunas ?? false,
     );

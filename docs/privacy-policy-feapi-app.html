@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="id" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kebijakan Privasi — Feapi</title>
+    <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=SN+Pro:wght@300;400;600;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: "SN Pro", sans-serif;
+        background-color: #0f172a;
+        color: #f8fafc;
+      }
+    </style>
+  </head>
+  <body
+    class="antialiased selection:bg-pink-500 selection:text-white overflow-x-hidden min-h-screen flex flex-col"
+  >
+    <header class="border-b-4 border-pink-500 bg-slate-950/80">
+      <div
+        class="max-w-4xl mx-auto px-6 py-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+      >
+        <div>
+          <p
+            class="text-xs font-bold uppercase tracking-widest text-pink-400 mb-1"
+          >
+            Feapi • Personal Finance Tracker
+          </p>
+          <h1 class="text-3xl md:text-4xl font-extrabold leading-tight">
+            Kebijakan
+            <span
+              class="text-transparent bg-clip-text bg-gradient-to-r from-pink-500 to-violet-500"
+              >Privasi</span
+            >
+          </h1>
+          <p class="text-sm text-slate-400 mt-1">
+            Terakhir diperbarui: Kamis, 24 Desember 2026
+          </p>
+        </div>
+        <nav class="flex flex-wrap gap-3 text-sm font-semibold">
+          <a
+            href="./index.html"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 hover:border-pink-500 transition"
+          >
+            Beranda
+          </a>
+          <a
+            href="./terms-of-service-feapi-app.html"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 hover:border-pink-500 transition"
+          >
+            Ketentuan Layanan
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-4xl mx-auto w-full px-6 py-12 space-y-8">
+      <!-- Ringkasan Singkat -->
+      <section
+        class="bg-slate-900 border border-pink-500 p-6 md:p-8 shadow-[6px_6px_0px_rgba(236,72,153,0.28)]"
+      >
+        <h2 class="text-xl font-bold text-pink-400 mb-3">
+          Intinya (Versi Singkat)
+        </h2>
+        <p class="text-slate-200 leading-relaxed">
+          <strong>Feapi</strong> adalah aplikasi pribadi berbasis
+          <em>open source</em> (GNU GPLv3) yang dibuat untuk kebutuhan pribadi
+          pengembang dan dibagikan secara terbuka demi semangat kebebasan
+          perangkat lunak (<em>freedom / open source</em>). Pengembang
+          <strong>tidak mengumpulkan, melacak, menjual, atau menyimpan</strong>
+          data pribadi maupun data keuangan Anda di server mana pun. Seluruh
+          data berada sepenuhnya di perangkat Anda, serta di Google Drive
+          pribadi Anda sendiri apabila Anda memilih menggunakan fitur
+          pencadangan cloud terenkripsi.
+        </p>
+      </section>
+
+      <!-- 1 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">
+          1. Tidak Ada Pengumpulan Data &amp; Pelacakan
+        </h2>
+        <ul class="list-disc pl-5 space-y-2 text-slate-300 leading-relaxed">
+          <li>
+            Feapi dirancang dengan pendekatan
+            <strong>offline-first</strong> dan <strong>privacy by design</strong>.
+          </li>
+          <li>
+            Tidak ada server pusat milik pengembang yang menerima atau menyimpan
+            data Anda.
+          </li>
+          <li>
+            Tidak ada analitik, telemetri, pelacakan perilaku pengguna, iklan,
+            cookie pelacak, maupun SDK pihak ketiga untuk pengumpulan data.
+          </li>
+          <li>
+            Pengembang telah mengupayakan sebaik mungkin — termasuk melalui cara
+            penyusunan <em>prompt</em> dan arahan pengembangan — agar kode
+            aplikasi ini <strong>bebas dari telemetri, bebas dari kode jahat
+            (<em>malware/spyware/backdoor</em>), dan tidak memiliki rencana
+            teknis tersembunyi apa pun</strong>.
+          </li>
+        </ul>
+      </section>
+
+      <!-- 2 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">
+          2. Data yang Disimpan Secara Lokal di Perangkat Anda
+        </h2>
+        <p class="text-slate-300 leading-relaxed">
+          Semua catatan yang Anda buat di dalam aplikasi — termasuk transaksi
+          (pemasukan, pengeluaran, transfer antarakun), utang &amp; piutang,
+          pinjam barang, titip barang, tukar uang, daftar akun, label, preferensi
+          tema, serta nama dan foto profil opsional — disimpan secara lokal di
+          penyimpanan internal perangkat Anda (database SQLite lokal).
+        </p>
+        <p class="text-slate-300 leading-relaxed">
+          Pengembang tidak memiliki akses ke perangkat Anda dan secara teknis
+          tidak dapat melihat, membaca, atau mengambil data tersebut.
+        </p>
+      </section>
+
+      <!-- 3 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">
+          3. Pencadangan Google Drive Opsional (Zero-Knowledge)
+        </h2>
+        <p class="text-slate-300 leading-relaxed">
+          Aplikasi menyediakan fitur opsional untuk mencadangkan dan memulihkan
+          data melalui <strong>Google Drive</strong> pribadi Anda:
+        </p>
+        <ul class="list-disc pl-5 space-y-2 text-slate-300 leading-relaxed">
+          <li>
+            <strong>Ruang Lingkup Terbatas (Hanya 2 Scope):</strong>
+            Aplikasi hanya menggunakan izin Google Drive yang sangat terbatas,
+            yaitu:
+            <ul class="list-disc pl-5 mt-2 space-y-1.5">
+              <li>
+                <code class="text-pink-300 bg-slate-800 px-1.5 py-0.5 text-xs"
+                  >https://www.googleapis.com/auth/drive.appdata</code
+                >
+                &mdash; akses khusus ke folder data aplikasi tersembunyi untuk
+                menyimpan berkas cadangan
+                <code class="text-pink-300 bg-slate-800 px-1.5 py-0.5 text-xs"
+                  >feapi_app_data.enc</code
+                >.
+              </li>
+              <li>
+                <code class="text-pink-300 bg-slate-800 px-1.5 py-0.5 text-xs"
+                  >https://www.googleapis.com/auth/drive.file</code
+                >
+                &mdash; akses terbatas hanya pada berkas yang dibuat atau dibuka
+                secara eksplisit oleh aplikasi ini.
+              </li>
+            </ul>
+            <p class="mt-2">
+              Aplikasi <strong>tidak pernah</strong> meminta akses penuh ke
+              seluruh Google Drive Anda dan <strong>tidak dapat</strong> melihat,
+              membaca, mengubah, atau menghapus berkas pribadi lain di Drive
+              Anda.
+            </p>
+          </li>
+          <li>
+            <strong>Algoritma Enkripsi Lokal (<em>Zero-Knowledge</em>):</strong>
+            Sebelum diunggah ke Google Drive (maupun saat disimpan sebagai
+            backup lokal <code>.enc</code>), seluruh data JSON dienkripsi
+            terlebih dahulu di perangkat Anda menggunakan algoritma
+            <strong>AES-256</strong> (kunci 256-bit / 32-byte yang diturunkan
+            dari password Anda, mode <strong>SIC/CTR</strong>, dengan
+            <em>Initialization Vector</em> 128-bit / 16-byte melalui pustaka
+            Dart <code>encrypt</code>, disimpan dalam format
+            <code>Base64(IV):Base64(Ciphertext)</code>). Baik pengembang maupun
+            pihak lain tidak memiliki password Anda.
+          </li>
+          <li>
+            <strong>Token Sesi:</strong> Token autentikasi Google hanya disimpan
+            secara lokal di penyimpanan aman perangkat (<em>secure storage</em>)
+            untuk menjaga sesi masuk Anda, dan langsung dihapus saat Anda
+            menekan <strong>Logout Google Drive</strong> di dalam aplikasi.
+          </li>
+          <li>
+            <strong>Kepatuhan Google API:</strong> Penggunaan informasi yang
+            diterima dari Google API sepenuhnya mematuhi
+            <a
+              href="https://developers.google.com/terms/api-services-user-data-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-pink-400 underline hover:text-pink-300"
+              >Google API Services User Data Policy</a
+            >, termasuk persyaratan <em>Limited Use</em>. Data tidak pernah
+            dibagikan ke pihak ketiga atau digunakan untuk iklan maupun
+            pelatihan model AI.
+          </li>
+        </ul>
+      </section>
+
+      <!-- 4 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">
+          4. Ekspor Lokal (.enc &amp; .csv) dan Izin Perangkat
+        </h2>
+        <ul class="list-disc pl-5 space-y-2 text-slate-300 leading-relaxed">
+          <li>
+            <strong>Backup Lokal &amp; Ekspor CSV:</strong> Berkas cadangan
+            terenkripsi (<code>.enc</code>) atau berkas ekspor
+            (<code>.csv</code>) hanya dibuat dan disimpan/dibagikan ketika Anda
+            secara eksplisit menekan tombol terkait. Berkas CSV tidak
+            terenkripsi sehingga tanggung jawab penyimpanannya ada pada Anda.
+          </li>
+          <li>
+            <strong>Akses Galeri / Berkas:</strong> Digunakan secara lokal
+            hanya saat Anda memilih foto profil, memilih folder simpan backup,
+            atau memilih berkas restore.
+          </li>
+        </ul>
+      </section>
+
+      <!-- 5 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">
+          5. Kendali, Keamanan, dan Penghapusan Data
+        </h2>
+        <ul class="list-disc pl-5 space-y-2 text-slate-300 leading-relaxed">
+          <li>
+            Anda memegang kendali penuh atas seluruh data Anda. Anda dapat
+            menghapus seluruh data lokal kapan saja melalui menu
+            <strong>Pengaturan &rarr; RESET SELURUH DATABASE</strong> atau
+            dengan mencopot (<em>uninstall</em>) aplikasi.
+          </li>
+          <li>
+            Anda dapat mencabut akses Google Drive kapan saja melalui menu
+            <strong>Kelola Data &rarr; Logout Google Drive</strong> atau melalui
+            pengaturan keamanan
+            <a
+              href="https://myaccount.google.com/permissions"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-pink-400 underline hover:text-pink-300"
+              >Akun Google Anda</a
+            >.
+          </li>
+          <li>
+            Karena aplikasi bersifat lokal dan disediakan <em>apa adanya</em>,
+            keamanan data di perangkat (kunci layar, PIN, biometrik, dan
+            kerahasiaan password enkripsi) menjadi tanggung jawab pengguna.
+          </li>
+        </ul>
+      </section>
+
+      <!-- 6 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">
+          6. Pengembangan dengan AI Gemini, Transparansi Open Source &amp; Audit
+          Kode
+        </h2>
+        <p class="text-slate-300 leading-relaxed">
+          Secara jujur dan transparan, pengembang menyampaikan bahwa
+          <strong
+            >nyaris seluruh kode aplikasi Flutter pada Feapi dibuat dengan
+            bantuan kecerdasan buatan (AI Gemini)</strong
+          >. Meski demikian, pengembang telah mengusahakan sebaik-baiknya, baik dalam cara memberikan <em>prompt</em> dan
+          arahan — agar aplikasi ini berjalan bersih
+          <strong
+            >tanpa telemetri, tanpa kode jahat, dan tanpa rencana teknis
+            tersembunyi apa pun di dalam kode</strong
+          >.
+        </p>
+        <p class="text-slate-300 leading-relaxed">
+          Sebagai wujud tanggung jawab dan keterbukaan penuh,
+          <strong>seluruh kode sumber Feapi terbuka dan dapat diaudit</strong>
+          secara bebas oleh siapa pun di
+          <a
+            href="https://github.com/labambangpunto/feapi"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-pink-400 underline hover:text-pink-300"
+            >GitHub (labambangpunto/feapi)</a
+          >
+          di bawah lisensi <strong>GNU GPLv3</strong>. Anda bebas memeriksa,
+          mengaudit, membangun sendiri (<em>self-build</em>), atau memodifikasi
+          kode sumbernya untuk memverifikasi perilaku privasi aplikasi ini secara
+          langsung.
+        </p>
+        <p class="text-slate-300 leading-relaxed">
+          Kebijakan Privasi ini dapat diperbarui sewaktu-waktu apabila terdapat
+          perubahan pada fitur aplikasi. Tanggal pembaruan terbaru akan selalu
+          tercantum di bagian atas halaman ini.
+        </p>
+      </section>
+
+      <!-- 7 -->
+      <section
+        class="bg-slate-900/70 border border-slate-800 p-6 md:p-8 space-y-3"
+      >
+        <h2 class="text-xl font-bold text-white">7. Kontak</h2>
+        <p class="text-slate-300 leading-relaxed">
+          Jika Anda memiliki pertanyaan terkait privasi atau arsitektur data
+          Feapi, silakan hubungi pengembang melalui email
+          <a
+            href="mailto:liabalanocreation@gmail.com"
+            class="text-pink-400 font-semibold underline hover:text-pink-300"
+            >liabalanocreation@gmail.com</a
+          >
+          atau melalui
+          <a
+            href="https://github.com/labambangpunto/feapi/discussions"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-pink-400 font-semibold underline hover:text-pink-300"
+            >GitHub Discussions</a
+          >.
+        </p>
+      </section>
+    </main>
+
+    <footer
+      class="border-t border-slate-800 py-8 px-6 text-center text-slate-400 text-sm bg-slate-950"
+    >
+      <p>&copy; 2026 labambangpunto &bull; Dirilis di bawah lisensi GNU GPLv3.</p>
+      <p class="mt-2 space-x-4">
+        <a href="./index.html" class="hover:text-pink-400 transition">Beranda</a>
+        <span>&middot;</span>
+        <a
+          href="./terms-of-service-feapi-app.html"
+          class="hover:text-pink-400 transition"
+          >Ketentuan Layanan</a
+        >
+        <span>&middot;</span>
+        <a
+          href="https://github.com/labambangpunto/feapi"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="hover:text-pink-400 transition"
+          >GitHub</a
+        >
+      </p>
+    </footer>
+  </body>
+</html>

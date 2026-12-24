@@ -4,44 +4,36 @@ import '../models/utang_piutang_model.dart';
 import '../repositories/database_repository.dart';
 
 final utangPiutangControllerProvider =
-    StateNotifierProvider<
-      UtangPiutangController,
-      AsyncValue<List<UtangPiutangModel>>
-    >((ref) {
-      final repository = ref.watch(databaseRepositoryProvider);
-      return UtangPiutangController(repository);
-    });
+    AsyncNotifierProvider<UtangPiutangController, List<UtangPiutangModel>>(
+      UtangPiutangController.new,
+    );
 
-class UtangPiutangController
-    extends StateNotifier<AsyncValue<List<UtangPiutangModel>>> {
-  final DatabaseRepository _repository;
-
-  UtangPiutangController(this._repository) : super(const AsyncValue.loading()) {
-    fetchUtangPiutang();
+class UtangPiutangController extends AsyncNotifier<List<UtangPiutangModel>> {
+  @override
+  Future<List<UtangPiutangModel>> build() async {
+    final repository = ref.watch(databaseRepositoryProvider);
+    return repository.getSemuaUtangPiutang();
   }
 
   Future<void> fetchUtangPiutang() async {
     state = const AsyncValue.loading();
-    try {
-      final data = await _repository.getSemuaUtangPiutang();
-      state = AsyncValue.data(data);
-    } catch (e, stackTrace) {
-      state = AsyncValue.error(e, stackTrace);
-    }
+    state = await AsyncValue.guard(
+      () => ref.read(databaseRepositoryProvider).getSemuaUtangPiutang(),
+    );
   }
 
   Future<void> tambahUtangPiutang(UtangPiutangModel data) async {
-    await _repository.insertUtangPiutang(data);
+    await ref.read(databaseRepositoryProvider).insertUtangPiutang(data);
     await fetchUtangPiutang();
   }
 
   Future<void> hapusUtangPiutang(String id) async {
-    await _repository.deleteUtangPiutang(id);
+    await ref.read(databaseRepositoryProvider).deleteUtangPiutang(id);
     await fetchUtangPiutang();
   }
 
   Future<void> updateUtangPiutang(UtangPiutangModel data) async {
-    await _repository.updateUtangPiutang(data);
+    await ref.read(databaseRepositoryProvider).updateUtangPiutang(data);
     await fetchUtangPiutang();
   }
 }

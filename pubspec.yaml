@@ -1,7 +1,7 @@
 name: feapi
 description: "Personal Finance Tracker"
 publish_to: "none" # Remove this line if you wish to publish to pub.dev
-version: 1.6.0
+version: 2.0.0
 
 environment:
   sdk: ^3.13.4
@@ -10,31 +10,31 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^2.0.0
   # material_3_expressive: ^1.1.5
   # dependensi lain
-  sqflite_common_ffi: ^2.4.0+2
-  flutter_riverpod: ^2.5.1
-  csv: ^6.0.0
-  path_provider: ^2.1.2
-  share_plus: ^13.3.0
+  sqflite_common_ffi: ^2.4.8
+  flutter_riverpod: ^3.5.0
+  csv: ^8.1.0
+  path_provider: ^2.1.6
+  share_plus: ^13.3.1
   encrypt: ^5.0.3
   # file_picker: ^8.0.0
-  file_picker: ^13.1.0
-  fl_chart: ^0.69.0
+  file_picker: ^13.6.3
+  fl_chart: ^1.3.2
   #fl_chart: ^1.3.0
   # Sync gdrive
-  google_sign_in: ^6.2.1
-  googleapis: ^11.4.0
-  googleapis_auth: ^1.4.1
-  http: ^1.2.0
-  path: ^1.9.0
-  sqflite: ^2.3.0
-  shared_preferences: ^2.2.2
-  image_picker: ^1.0.7
+  google_sign_in: ^7.2.0
+  googleapis: ^19.0.0
+  googleapis_auth: ^2.4.0
+  http: ^1.7.0
+  path: ^1.9.1
+  sqflite: ^2.4.7
+  shared_preferences: ^2.5.6
+  image_picker: ^1.2.4
   flutter_secure_storage: ^11.2.0
-  image: ^4.10.0
-  material_ui: ^1.5.0
+  image: ^4.13.1
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:
@@ -50,10 +50,6 @@ flutter:
   assets:
     - assets/icon/logo.png
   fonts:
-    - family: "SN Pro"
+    - family: "Google Sans Flex"
       fonts:
-        # File font utama (Tegak)
-        - asset: assets/fonts/SNPro-VariableFont_wght.ttf
-        # File font kedua (Miring) - harus diberi label style: italic
-        - asset: assets/fonts/SNPro-Italic-VariableFont_wght.ttf
-          style: italic
+        - asset: assets/fonts/GoogleSansFlex-VariableFont.ttf

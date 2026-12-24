@@ -1,4 +1,4 @@
-package com.labambangpunto.feapi
+package dev.labambangpunto.feapi
 
 import io.flutter.embedding.android.FlutterActivity
 

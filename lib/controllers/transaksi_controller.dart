@@ -4,44 +4,36 @@ import '../models/transaksi_model.dart';
 import '../repositories/database_repository.dart';
 
 final transaksiControllerProvider =
-    StateNotifierProvider<
-      TransaksiController,
-      AsyncValue<List<TransaksiModel>>
-    >((ref) {
-      final repository = ref.watch(databaseRepositoryProvider);
-      return TransaksiController(repository);
-    });
+    AsyncNotifierProvider<TransaksiController, List<TransaksiModel>>(
+      TransaksiController.new,
+    );
 
-class TransaksiController
-    extends StateNotifier<AsyncValue<List<TransaksiModel>>> {
-  final DatabaseRepository _repository;
-
-  TransaksiController(this._repository) : super(const AsyncValue.loading()) {
-    fetchTransaksi();
+class TransaksiController extends AsyncNotifier<List<TransaksiModel>> {
+  @override
+  Future<List<TransaksiModel>> build() async {
+    final repository = ref.watch(databaseRepositoryProvider);
+    return repository.getSemuaTransaksi();
   }
 
   Future<void> fetchTransaksi() async {
     state = const AsyncValue.loading();
-    try {
-      final data = await _repository.getSemuaTransaksi();
-      state = AsyncValue.data(data);
-    } catch (e, stackTrace) {
-      state = AsyncValue.error(e, stackTrace);
-    }
+    state = await AsyncValue.guard(
+      () => ref.read(databaseRepositoryProvider).getSemuaTransaksi(),
+    );
   }
 
   Future<void> tambahTransaksi(TransaksiModel transaksi) async {
-    await _repository.insertTransaksi(transaksi);
+    await ref.read(databaseRepositoryProvider).insertTransaksi(transaksi);
     await fetchTransaksi();
   }
 
   Future<void> hapusTransaksi(String id) async {
-    await _repository.deleteTransaksi(id);
+    await ref.read(databaseRepositoryProvider).deleteTransaksi(id);
     await fetchTransaksi();
   }
 
   Future<void> updateTransaksi(TransaksiModel transaksi) async {
-    await _repository.updateTransaksi(transaksi);
+    await ref.read(databaseRepositoryProvider).updateTransaksi(transaksi);
     await fetchTransaksi();
   }
 }

@@ -13,7 +13,9 @@ import '../models/akun_model.dart';
 import '../models/label_model.dart';
 import '../models/transaksi_model.dart';
 import '../models/utang_piutang_model.dart';
-import '../models/pembukuan_model.dart';
+import '../models/pinjam_barang_model.dart';
+import '../models/titip_barang_model.dart';
+import '../models/tukar_uang_model.dart';
 
 class BackupService {
   final DatabaseRepository _dbRepo;
@@ -26,7 +28,9 @@ class BackupService {
     final utangPiutang = await _dbRepo.getSemuaUtangPiutang();
     final akun = await _dbRepo.getSemuaAkun();
     final label = await _dbRepo.getSemuaLabel();
-    final pembukuan = await _dbRepo.getSemuaPembukuan();
+    final pinjamBarang = await _dbRepo.getSemuaPinjamBarang();
+    final titipBarang = await _dbRepo.getSemuaTitipBarang();
+    final tukarUang = await _dbRepo.getSemuaTukarUang();
 
     final Map<String, String> akunMap = {for (var a in akun) a.id: a.nama};
     final Map<String, String> labelMap = {for (var l in label) l.id: l.nama};
@@ -64,7 +68,9 @@ class BackupService {
               : '');
 
       String namaLabels = '';
-      if (t.labelId != null && t.labelId!.isNotEmpty) {
+      if (t.tipe != TipeTransaksi.transfer &&
+          t.labelId != null &&
+          t.labelId!.isNotEmpty) {
         final ids = t.labelId!.split(',');
         namaLabels = ids
             .map((id) => labelMap[id] ?? 'Label Terhapus')
@@ -103,6 +109,7 @@ class BackupService {
       'Akun Terkait',
       'Waktu Dibuat',
       'Jatuh Tempo',
+      'Tanggal Pelunasan',
       'Catatan',
       'Status',
     ]);
@@ -121,6 +128,11 @@ class BackupService {
       final waktuTempoStr =
           '${wTempo.year}-${wTempo.month.toString().padLeft(2, '0')}-${wTempo.day.toString().padLeft(2, '0')}';
 
+      final wLunas = u.tanggalPelunasan;
+      final waktuLunasStr = wLunas != null
+          ? '${wLunas.year}-${wLunas.month.toString().padLeft(2, '0')}-${wLunas.day.toString().padLeft(2, '0')}'
+          : '-';
+
       rows.add([
         nomorUtangPiutang++,
         u.tipe.name,
@@ -129,6 +141,7 @@ class BackupService {
         namaAkun,
         waktuBuatStr,
         waktuTempoStr,
+        waktuLunasStr,
         u.catatan,
         u.isLunas ? 'Lunas' : 'Belum Lunas',
       ]);
@@ -153,33 +166,211 @@ class BackupService {
     rows.add([]);
     rows.add([]);
     rows.add(['--- DAFTAR LABEL ---']);
-    rows.add(['No', 'Nama Label']);
+    rows.add(['No', 'Tipe', 'Nama Label']);
 
     int nomorLabel = 1;
     for (var l in label) {
-      rows.add([nomorLabel++, l.nama]);
-    }
-
-    // ==========================================
-    // 5. BAGIAN PEMBUKUAN
-    // ==========================================
-    rows.add([]);
-    rows.add([]);
-    rows.add(['--- DAFTAR PEMBUKUAN ---']);
-    rows.add(['No', 'Tahun', 'Bulan', 'Tipe', 'Status']);
-
-    int nomorPembukuan = 1;
-    for (var p in pembukuan) {
       rows.add([
-        nomorPembukuan++,
-        p.tahun,
-        p.bulan,
-        p.tipe,
-        p.isTerkunci ? 'Terkunci' : 'Terbuka',
+        nomorLabel++,
+        l.tipe == TipeLabel.pemasukan ? 'Pemasukan' : 'Pengeluaran',
+        l.nama,
       ]);
     }
 
-    return const ListToCsvConverter().convert(rows);
+    // ==========================================
+    // 5. BAGIAN PEMINJAMAN BARANG
+    // ==========================================
+    rows.add([]);
+    rows.add([]);
+    rows.add(['--- DAFTAR PEMINJAMAN BARANG ---']);
+    rows.add([
+      'No',
+      'Tipe',
+      'Nama Barang',
+      'Kuantitas',
+      'Pihak Terkait',
+      'Waktu Dibuat',
+      'Tenggat Waktu',
+      'Tanggal Kembali',
+      'Catatan',
+      'Status',
+    ]);
+
+    int nomorPinjam = 1;
+    for (var item in pinjamBarang) {
+      final wBuat = item.waktu;
+      final waktuBuatStr =
+          '${wBuat.year}-${wBuat.month.toString().padLeft(2, '0')}-${wBuat.day.toString().padLeft(2, '0')} ${wBuat.hour.toString().padLeft(2, '0')}:${wBuat.minute.toString().padLeft(2, '0')}';
+      final wTempo = item.tenggatWaktu;
+      final waktuTempoStr =
+          '${wTempo.year}-${wTempo.month.toString().padLeft(2, '0')}-${wTempo.day.toString().padLeft(2, '0')}';
+      final wKembali = item.tanggalKembali;
+      final waktuKembaliStr = wKembali != null
+          ? '${wKembali.year}-${wKembali.month.toString().padLeft(2, '0')}-${wKembali.day.toString().padLeft(2, '0')}'
+          : '-';
+
+      rows.add([
+        nomorPinjam++,
+        item.tipe == TipePinjamBarang.meminjamkan
+            ? 'Saya Meminjamkan'
+            : 'Saya Dipinjamkan',
+        item.namaBarang,
+        item.kuantitas,
+        item.pihakTerkait,
+        waktuBuatStr,
+        waktuTempoStr,
+        waktuKembaliStr,
+        item.catatan,
+        item.isSelesai ? 'Sudah Dikembalikan' : 'Belum Dikembalikan',
+      ]);
+    }
+
+    // ==========================================
+    // 7. BAGIAN TITIP BARANG
+    // ==========================================
+    rows.add([]);
+    rows.add([]);
+    rows.add(['--- DAFTAR TITIP BARANG ---']);
+    rows.add([
+      'No',
+      'Skenario',
+      'Tipe',
+      'Nama Barang',
+      'Kuantitas',
+      'Pihak Terkait',
+      'Nominal',
+      'Sudah Dibeli',
+      'Akun Pembelian',
+      'Tanggal Pembelian',
+      'Sudah Lunas',
+      'Akun Pelunasan',
+      'Tanggal Pelunasan',
+      'Tujuan Akhir',
+      'Pihak Ketiga',
+      'Tanggal Pengambilan',
+      'Waktu Dibuat',
+      'Tenggat Waktu',
+      'Catatan',
+      'Status',
+    ]);
+
+    String formatDateOnly(DateTime? dt) {
+      if (dt == null) return '-';
+      return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+    }
+
+    int nomorTitip = 1;
+    for (var item in titipBarang) {
+      final wBuat = item.waktu;
+      final waktuBuatStr =
+          '${wBuat.year}-${wBuat.month.toString().padLeft(2, '0')}-${wBuat.day.toString().padLeft(2, '0')} ${wBuat.hour.toString().padLeft(2, '0')}:${wBuat.minute.toString().padLeft(2, '0')}';
+      final wTempo = item.tenggatWaktu;
+      final waktuTempoStr =
+          '${wTempo.year}-${wTempo.month.toString().padLeft(2, '0')}-${wTempo.day.toString().padLeft(2, '0')}';
+
+      final isTitipBeli = item.skenario == SkenarioTitipBarang.titipBeli;
+      final isMenitipkan = item.tipe == TipeTitipBarang.menitipkan;
+      final namaAkunBeli =
+          akunMap[item.akunBeliId] ??
+          (item.akunBeliId != null && item.akunBeliId!.isNotEmpty
+              ? 'Akun Terhapus'
+              : '-');
+      final namaAkunLunas =
+          akunMap[item.akunLunasId] ??
+          (item.akunLunasId != null && item.akunLunasId!.isNotEmpty
+              ? 'Akun Terhapus'
+              : '-');
+      final tujuanStr = isTitipBeli || item.tujuanAkhir == null
+          ? '-'
+          : (item.tujuanAkhir == TujuanTitipLetak.dipindahkanKePihakKetiga
+                ? 'Dipindahkan ke Pihak Ketiga'
+                : 'Diambil Kembali');
+      final statusStr = isTitipBeli
+          ? (item.isSelesai
+                ? (isMenitipkan ? 'Selesai (Lunas)' : 'Selesai (Dibeli & Lunas)')
+                : (isMenitipkan
+                      ? 'Belum Lunas'
+                      : (item.sudahDibeli
+                            ? 'Sudah Dibeli (Belum Lunas)'
+                            : 'Belum Dibeli')))
+          : (item.isSelesai
+                ? (item.tujuanAkhir == TujuanTitipLetak.dipindahkanKePihakKetiga
+                      ? 'Sudah Dipindahkan'
+                      : 'Sudah Diambil')
+                : 'Masih Dititip');
+
+      rows.add([
+        nomorTitip++,
+        isTitipBeli ? 'Titip Beli' : 'Titip Letak',
+        isMenitipkan ? 'Saya Menitipkan' : 'Saya Dititipkan',
+        item.namaBarang,
+        item.kuantitas,
+        item.pihakTerkait,
+        isTitipBeli ? (item.nominal ?? 0) : '-',
+        isTitipBeli && !isMenitipkan ? (item.sudahDibeli ? 'Ya' : 'Belum') : '-',
+        isTitipBeli && !isMenitipkan ? namaAkunBeli : '-',
+        isTitipBeli && !isMenitipkan ? formatDateOnly(item.tanggalBeli) : '-',
+        isTitipBeli ? (item.sudahLunas ? 'Ya' : 'Belum') : '-',
+        isTitipBeli ? namaAkunLunas : '-',
+        isTitipBeli ? formatDateOnly(item.tanggalLunas) : '-',
+        tujuanStr,
+        item.pihakKetiga ?? '-',
+        !isTitipBeli ? formatDateOnly(item.tanggalAmbil) : '-',
+        waktuBuatStr,
+        waktuTempoStr,
+        item.catatan,
+        statusStr,
+      ]);
+    }
+
+    // ==========================================
+    // 8. BAGIAN TUKAR UANG
+    // ==========================================
+    rows.add([]);
+    rows.add([]);
+    rows.add(['--- DAFTAR TUKAR UANG ---']);
+    rows.add([
+      'No',
+      'Pelaku',
+      'Diberikan Dari',
+      'Diterima Ke',
+      'Nominal',
+      'Pihak Terkait',
+      'Waktu Dibuat',
+      'Catatan',
+    ]);
+
+    int nomorTukar = 1;
+    for (var item in tukarUang) {
+      final wBuat = item.waktu;
+      final waktuBuatStr =
+          '${wBuat.year}-${wBuat.month.toString().padLeft(2, '0')}-${wBuat.day.toString().padLeft(2, '0')} ${wBuat.hour.toString().padLeft(2, '0')}:${wBuat.minute.toString().padLeft(2, '0')}';
+      final namaDiberikan =
+          akunMap[item.akunDiberikanId] ??
+          (item.akunDiberikanId != null && item.akunDiberikanId!.isNotEmpty
+              ? 'Akun Terhapus'
+              : '-');
+      final namaDiterima =
+          akunMap[item.akunDiterimaId] ??
+          (item.akunDiterimaId != null && item.akunDiterimaId!.isNotEmpty
+              ? 'Akun Terhapus'
+              : '-');
+
+      rows.add([
+        nomorTukar++,
+        item.pelaku == PelakuTukarUang.sayaMenukar
+            ? 'Saya Menukar'
+            : 'Orang Lain Menukar',
+        namaDiberikan,
+        namaDiterima,
+        item.nominal,
+        item.pihakTerkait,
+        waktuBuatStr,
+        item.catatan,
+      ]);
+    }
+
+    return csv.encode(rows);
   }
 
   // ==============================
@@ -257,23 +448,20 @@ class BackupService {
     final utang = await _dbRepo.getSemuaUtangPiutang();
     final profil = await _dbRepo.getProfil();
 
-    // 1. Ambil data pembukuan
-    final pembukuan = await _dbRepo.getSemuaPembukuan();
+    final pinjamBarang = await _dbRepo.getSemuaPinjamBarang();
+    final titipBarang = await _dbRepo.getSemuaTitipBarang();
+    final tukarUang = await _dbRepo.getSemuaTukarUang();
 
     final Map<String, dynamic> seluruhData = {
       'akun': akun.map((e) => {'id': e.id, 'nama': e.nama}).toList(),
       'profil': profil,
-      'label': label.map((e) => {'id': e.id, 'nama': e.nama}).toList(),
-
-      // 2. Masukkan ke dalam payload
-      'pembukuan': pembukuan
+      'label': label
           .map(
             (e) => {
               'id': e.id,
-              'tahun': e.tahun,
-              'bulan': e.bulan,
-              'isTerkunci': e.isTerkunci ? 1 : 0,
-              'tipe': e.tipe, // <-- Tambahkan ini
+              'nama': e.nama,
+              'tipe': e.tipe.name,
+              'isDibekukan': e.isDibekukan ? 1 : 0,
             },
           )
           .toList(),
@@ -288,7 +476,7 @@ class BackupService {
               'kuantitas': e.kuantitas,
               'akunSumberId': e.akunSumberId,
               'akunTujuanId': e.akunTujuanId,
-              'labelId': e.labelId,
+              'labelId': e.tipe == TipeTransaksi.transfer ? null : e.labelId,
               'waktu': e.waktu.toIso8601String(),
               'catatan': e.catatan,
             },
@@ -304,8 +492,65 @@ class BackupService {
               'akunId': e.akunId,
               'waktu': e.waktu.toIso8601String(),
               'tenggatWaktu': e.tenggatWaktu.toIso8601String(),
+              'tanggalPelunasan': e.tanggalPelunasan?.toIso8601String(),
               'catatan': e.catatan,
               'isLunas': e.isLunas ? 1 : 0,
+            },
+          )
+          .toList(),
+      'pinjam_barang': pinjamBarang
+          .map(
+            (e) => {
+              'id': e.id,
+              'tipe': e.tipe.name,
+              'namaBarang': e.namaBarang,
+              'kuantitas': e.kuantitas,
+              'pihakTerkait': e.pihakTerkait,
+              'waktu': e.waktu.toIso8601String(),
+              'tenggatWaktu': e.tenggatWaktu.toIso8601String(),
+              'tanggalKembali': e.tanggalKembali?.toIso8601String(),
+              'catatan': e.catatan,
+              'isSelesai': e.isSelesai ? 1 : 0,
+            },
+          )
+          .toList(),
+      'titip_barang': titipBarang
+          .map(
+            (e) => {
+              'id': e.id,
+              'skenario': e.skenario.name,
+              'tipe': e.tipe.name,
+              'namaBarang': e.namaBarang,
+              'kuantitas': e.kuantitas,
+              'pihakTerkait': e.pihakTerkait,
+              'nominal': e.nominal,
+              'sudahDibeli': e.sudahDibeli ? 1 : 0,
+              'sudahLunas': e.sudahLunas ? 1 : 0,
+              'akunBeliId': e.akunBeliId,
+              'akunLunasId': e.akunLunasId,
+              'tanggalBeli': e.tanggalBeli?.toIso8601String(),
+              'tanggalLunas': e.tanggalLunas?.toIso8601String(),
+              'tanggalAmbil': e.tanggalAmbil?.toIso8601String(),
+              'tujuanAkhir': e.tujuanAkhir?.name,
+              'pihakKetiga': e.pihakKetiga,
+              'waktu': e.waktu.toIso8601String(),
+              'tenggatWaktu': e.tenggatWaktu.toIso8601String(),
+              'catatan': e.catatan,
+              'isSelesai': e.isSelesai ? 1 : 0,
+            },
+          )
+          .toList(),
+      'tukar_uang': tukarUang
+          .map(
+            (e) => {
+              'id': e.id,
+              'pelaku': e.pelaku.name,
+              'nominal': e.nominal,
+              'pihakTerkait': e.pihakTerkait,
+              'akunDiberikanId': e.akunDiberikanId,
+              'akunDiterimaId': e.akunDiterimaId,
+              'waktu': e.waktu.toIso8601String(),
+              'catatan': e.catatan,
             },
           )
           .toList(),
@@ -348,21 +593,114 @@ class BackupService {
         await _dbRepo.insertAkun(AkunModel(id: item['id'], nama: item['nama']));
       }
     }
+    final remappedPemasukanLabelIds = <String, String>{};
     if (data['label'] != null) {
-      for (var item in data['label']) {
-        await _dbRepo.insertLabel(
-          LabelModel(id: item['id'], nama: item['nama']),
-        );
+      final rawLabels = List<Map<String, dynamic>>.from(
+        (data['label'] as List).map((e) => Map<String, dynamic>.from(e)),
+      );
+      final rawTx = data['transaksi'] != null
+          ? List<Map<String, dynamic>>.from(
+              (data['transaksi'] as List).map(
+                (e) => Map<String, dynamic>.from(e),
+              ),
+            )
+          : <Map<String, dynamic>>[];
+
+      final usedInPengeluaran = <String>{};
+      final usedInPemasukan = <String>{};
+      for (final tx in rawTx) {
+        final rawLabelId = tx['labelId'] as String?;
+        if (rawLabelId == null || rawLabelId.isEmpty) continue;
+        final ids = rawLabelId
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty);
+        if (tx['tipe'] == TipeTransaksi.pengeluaran.name) {
+          usedInPengeluaran.addAll(ids);
+        } else if (tx['tipe'] == TipeTransaksi.pemasukan.name) {
+          usedInPemasukan.addAll(ids);
+        }
+      }
+
+      for (final item in rawLabels) {
+        final id = item['id'] as String;
+        final nama = item['nama'] as String;
+        final isDibekukan = item['isDibekukan'] == 1;
+        final rawTipe = item['tipe'] as String?;
+
+        if (rawTipe != null) {
+          final tipe = TipeLabel.values.firstWhere(
+            (e) => e.name == rawTipe,
+            orElse: () => TipeLabel.pengeluaran,
+          );
+          await _dbRepo.insertLabel(
+            LabelModel(
+              id: id,
+              nama: nama,
+              tipe: tipe,
+              isDibekukan: isDibekukan,
+            ),
+          );
+        } else {
+          // Kompatibilitas backup lama yang belum memiliki field tipe label
+          final inOut = usedInPengeluaran.contains(id);
+          final inIn = usedInPemasukan.contains(id);
+          if (inIn && !inOut) {
+            await _dbRepo.insertLabel(
+              LabelModel(
+                id: id,
+                nama: nama,
+                tipe: TipeLabel.pemasukan,
+                isDibekukan: isDibekukan,
+              ),
+            );
+          } else {
+            await _dbRepo.insertLabel(
+              LabelModel(
+                id: id,
+                nama: nama,
+                tipe: TipeLabel.pengeluaran,
+                isDibekukan: isDibekukan,
+              ),
+            );
+            if (inIn && inOut) {
+              final newId = '${id}_pemasukan';
+              await _dbRepo.insertLabel(
+                LabelModel(
+                  id: newId,
+                  nama: nama,
+                  tipe: TipeLabel.pemasukan,
+                  isDibekukan: isDibekukan,
+                ),
+              );
+              remappedPemasukanLabelIds[id] = newId;
+            }
+          }
+        }
       }
     }
     if (data['transaksi'] != null) {
       for (var item in data['transaksi']) {
+        final tipe = TipeTransaksi.values.firstWhere(
+          (e) => e.name == item['tipe'],
+        );
+        String? restoredLabelId = tipe == TipeTransaksi.transfer
+            ? null
+            : item['labelId'] as String?;
+        if (tipe == TipeTransaksi.pemasukan &&
+            restoredLabelId != null &&
+            restoredLabelId.isNotEmpty &&
+            remappedPemasukanLabelIds.isNotEmpty) {
+          restoredLabelId = restoredLabelId
+              .split(',')
+              .map((id) => remappedPemasukanLabelIds[id.trim()] ?? id.trim())
+              .where((id) => id.isNotEmpty)
+              .join(',');
+        }
         await _dbRepo.insertTransaksi(
           TransaksiModel(
             id: item['id'],
-            tipe: TipeTransaksi.values.firstWhere(
-              (e) => e.name == item['tipe'],
-            ),
+            tipe: tipe,
             nominal: (item['nominal'] as num).toDouble(),
             biayaTambahan: item['biayaTambahan'] != null
                 ? (item['biayaTambahan'] as num).toDouble()
@@ -370,7 +708,7 @@ class BackupService {
             kuantitas: item['kuantitas'],
             akunSumberId: item['akunSumberId'],
             akunTujuanId: item['akunTujuanId'],
-            labelId: item['labelId'],
+            labelId: restoredLabelId,
             waktu: DateTime.parse(item['waktu']),
             catatan: item['catatan'],
           ),
@@ -390,21 +728,110 @@ class BackupService {
             akunId: item['akunId'],
             waktu: DateTime.parse(item['waktu']),
             tenggatWaktu: DateTime.parse(item['tenggatWaktu']),
+            tanggalPelunasan: item['tanggalPelunasan'] != null
+                ? DateTime.tryParse(item['tanggalPelunasan'].toString())
+                : null,
             catatan: item['catatan'],
             isLunas: item['isLunas'] == 1,
           ),
         );
       }
     }
-    if (data['pembukuan'] != null) {
-      for (var item in data['pembukuan']) {
-        await _dbRepo.insertPembukuan(
-          PembukuanModel(
+    if (data['pinjam_barang'] != null) {
+      for (var item in data['pinjam_barang']) {
+        await _dbRepo.insertPinjamBarang(
+          PinjamBarangModel(
             id: item['id'],
-            tahun: item['tahun'],
-            bulan: item['bulan'],
-            isTerkunci: item['isTerkunci'] == 1,
-            tipe: item['tipe'] ?? 'transaksi', // <-- Tambahkan fallback
+            tipe: TipePinjamBarang.values.firstWhere(
+              (e) => e.name == item['tipe'],
+            ),
+            namaBarang: item['namaBarang'],
+            kuantitas: (item['kuantitas'] as num?)?.toInt() ?? 1,
+            pihakTerkait: item['pihakTerkait'],
+            waktu: DateTime.parse(item['waktu']),
+            tenggatWaktu: DateTime.parse(item['tenggatWaktu']),
+            tanggalKembali: item['tanggalKembali'] != null
+                ? DateTime.parse(item['tanggalKembali'])
+                : null,
+            catatan: item['catatan'] ?? '',
+            isSelesai: item['isSelesai'] == 1,
+          ),
+        );
+      }
+    }
+    if (data['titip_barang'] != null) {
+      for (var item in data['titip_barang']) {
+        final skenarioName = item['skenario'] as String?;
+        final skenario = skenarioName != null
+            ? SkenarioTitipBarang.values.firstWhere(
+                (e) => e.name == skenarioName,
+                orElse: () => SkenarioTitipBarang.titipLetak,
+              )
+            : SkenarioTitipBarang.titipLetak;
+        final tujuanName = item['tujuanAkhir'] as String?;
+        final tujuanAkhir = tujuanName != null
+            ? TujuanTitipLetak.values.firstWhere(
+                (e) => e.name == tujuanName,
+                orElse: () => TujuanTitipLetak.diambilKembali,
+              )
+            : null;
+
+        final tipe = TipeTitipBarang.values.firstWhere(
+          (e) => e.name == item['tipe'],
+        );
+        final waktu = DateTime.parse(item['waktu']);
+        final rawTenggat = item['tenggatWaktu'] as String?;
+
+        await _dbRepo.insertTitipBarang(
+          TitipBarangModel(
+            id: item['id'],
+            skenario: skenario,
+            tipe: tipe,
+            namaBarang: item['namaBarang'],
+            kuantitas: (item['kuantitas'] as num?)?.toInt() ?? 1,
+            pihakTerkait: item['pihakTerkait'],
+            nominal: item['nominal'] != null
+                ? (item['nominal'] as num).toDouble()
+                : null,
+            sudahDibeli: item['sudahDibeli'] == 1,
+            sudahLunas: item['sudahLunas'] == 1,
+            akunBeliId: item['akunBeliId'] as String?,
+            akunLunasId: item['akunLunasId'] as String?,
+            tanggalBeli: item['tanggalBeli'] != null
+                ? DateTime.parse(item['tanggalBeli'])
+                : null,
+            tanggalLunas: item['tanggalLunas'] != null
+                ? DateTime.parse(item['tanggalLunas'])
+                : null,
+            tanggalAmbil: item['tanggalAmbil'] != null
+                ? DateTime.parse(item['tanggalAmbil'])
+                : null,
+            tujuanAkhir: tujuanAkhir,
+            pihakKetiga: item['pihakKetiga'] as String?,
+            waktu: waktu,
+            tenggatWaktu: rawTenggat != null
+                ? DateTime.parse(rawTenggat)
+                : waktu,
+            catatan: item['catatan'] ?? '',
+            isSelesai: item['isSelesai'] == 1,
+          ),
+        );
+      }
+    }
+    if (data['tukar_uang'] != null) {
+      for (var item in data['tukar_uang']) {
+        await _dbRepo.insertTukarUang(
+          TukarUangModel(
+            id: item['id'],
+            pelaku: PelakuTukarUang.values.firstWhere(
+              (e) => e.name == item['pelaku'],
+            ),
+            nominal: (item['nominal'] as num).toDouble(),
+            pihakTerkait: item['pihakTerkait'],
+            akunDiberikanId: item['akunDiberikanId'] as String?,
+            akunDiterimaId: item['akunDiterimaId'] as String?,
+            waktu: DateTime.parse(item['waktu']),
+            catatan: item['catatan'] ?? '',
           ),
         );
       }

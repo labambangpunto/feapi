@@ -4,40 +4,54 @@ import '../models/label_model.dart';
 import '../repositories/database_repository.dart';
 
 final labelControllerProvider =
-    StateNotifierProvider<LabelController, AsyncValue<List<LabelModel>>>((ref) {
-      final repository = ref.watch(databaseRepositoryProvider);
-      return LabelController(repository);
-    });
+    AsyncNotifierProvider<LabelController, List<LabelModel>>(
+      LabelController.new,
+    );
 
-class LabelController extends StateNotifier<AsyncValue<List<LabelModel>>> {
-  final DatabaseRepository _repository;
-
-  LabelController(this._repository) : super(const AsyncValue.loading()) {
-    fetchLabel();
+class LabelController extends AsyncNotifier<List<LabelModel>> {
+  @override
+  Future<List<LabelModel>> build() async {
+    final repository = ref.watch(databaseRepositoryProvider);
+    return repository.getSemuaLabel();
   }
 
   Future<void> fetchLabel() async {
     state = const AsyncValue.loading();
-    try {
-      final data = await _repository.getSemuaLabel();
-      state = AsyncValue.data(data);
-    } catch (e, stackTrace) {
-      state = AsyncValue.error(e, stackTrace);
-    }
+    state = await AsyncValue.guard(
+      () => ref.read(databaseRepositoryProvider).getSemuaLabel(),
+    );
   }
 
   Future<void> tambahLabel(LabelModel label) async {
-    await _repository.insertLabel(label);
+    await ref.read(databaseRepositoryProvider).insertLabel(label);
     await fetchLabel();
   }
 
   Future<void> updateLabel(LabelModel label) async {
-    await _repository.updateLabel(label);
+    await ref.read(databaseRepositoryProvider).updateLabel(label);
     await fetchLabel(); // Refresh state menggunakan fungsi yang sudah ada
   }
 
   Future<void> hapusLabel(String id) async {
-    await _repository.deleteLabel(id);
+    await ref.read(databaseRepositoryProvider).deleteLabel(id);
+    await fetchLabel();
+  }
+
+  Future<void> hapusBanyakLabel(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final repo = ref.read(databaseRepositoryProvider);
+    for (final id in ids) {
+      await repo.deleteLabel(id);
+    }
+    await fetchLabel();
+  }
+
+  Future<void> updateBanyakLabel(List<LabelModel> labels) async {
+    if (labels.isEmpty) return;
+    final repo = ref.read(databaseRepositoryProvider);
+    for (final label in labels) {
+      await repo.updateLabel(label);
+    }
     await fetchLabel();
   }
 }

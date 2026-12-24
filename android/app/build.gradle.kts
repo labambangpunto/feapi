@@ -4,8 +4,8 @@ plugins {
 }
 
 android {
-    namespace = "com.labambangpunto.feapi"
-    compileSdk = flutter.compileSdkVersion
+    namespace = "dev.labambangpunto.feapi"
+    compileSdk = maxOf(36, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -14,11 +14,17 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.labambangpunto.feapi"
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        applicationId = "dev.labambangpunto.feapi"
+        minSdk = 36
+        targetSdk = maxOf(36, flutter.targetSdkVersion)
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
     }
 
     buildTypes {

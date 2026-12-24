@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../controllers/akun_controller.dart';
 import '../controllers/label_controller.dart';
 import '../controllers/transaksi_controller.dart';
+import '../models/label_model.dart';
 import '../models/transaksi_model.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/currency_format.dart';
-import '../controllers/pembukuan_controller.dart';
+import '../utils/monthly_freeze_guard.dart';
 import 'kelola_akun_screen.dart';
 import 'kelola_label_screen.dart';
 
@@ -52,7 +53,9 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
       _selectedAkunSumberId = d.akunSumberId;
       _selectedAkunTujuanId = d.akunTujuanId;
 
-      if (d.labelId != null && d.labelId!.isNotEmpty) {
+      if (widget.tipeTransaksi != TipeTransaksi.transfer &&
+          d.labelId != null &&
+          d.labelId!.isNotEmpty) {
         _selectedLabelIds = d.labelId!.split(',');
       }
 
@@ -61,6 +64,7 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
   }
 
   bool _hasChanges() {
+    final isTransfer = widget.tipeTransaksi == TipeTransaksi.transfer;
     if (widget.dataEdit == null) {
       return _nominalController.text.isNotEmpty ||
           _biayaTambahanController.text.isNotEmpty ||
@@ -68,7 +72,7 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
           _catatanController.text.isNotEmpty ||
           _selectedAkunSumberId != null ||
           _selectedAkunTujuanId != null ||
-          _selectedLabelIds.isNotEmpty;
+          (!isTransfer && _selectedLabelIds.isNotEmpty);
     } else {
       final d = widget.dataEdit!;
       return _nominalController.text != d.nominal.toRibuan() ||
@@ -78,7 +82,7 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
           _catatanController.text != d.catatan ||
           _selectedAkunSumberId != d.akunSumberId ||
           _selectedAkunTujuanId != d.akunTujuanId ||
-          _selectedLabelIds.join(',') != (d.labelId ?? '') ||
+          (!isTransfer && _selectedLabelIds.join(',') != (d.labelId ?? '')) ||
           _selectedDate != d.waktu;
     }
   }
@@ -286,60 +290,79 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
                     ),
                     orElse: () => const CircularProgressIndicator(),
                   ),
-                  const SizedBox(height: 16),
-                  labelState.maybeWhen(
-                    data: (labelList) => Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ...labelList
-                            .where(
-                              (l) =>
-                                  !l.isDibekukan ||
-                                  _selectedLabelIds.contains(l.id),
-                            )
-                            .map(
-                              (l) => FilterChip(
-                                label: Text(l.nama),
-                                selected: _selectedLabelIds.contains(l.id),
-                                onSelected: (selected) {
-                                  setState(() {
-                                    if (selected) {
-                                      if (_selectedLabelIds.length >= 10) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'Maksimal hanya 10 label yang dapat digunakan.',
-                                                ),
-                                              ),
-                                            );
-                                      } else {
-                                        _selectedLabelIds.add(l.id);
-                                      }
-                                    } else {
-                                      _selectedLabelIds.remove(l.id);
-                                    }
-                                  });
-                                },
-                              ),
-                            ),
-                        ActionChip(
-                          label: const Text('Tambah'),
-                          avatar: const Icon(Icons.add, size: 16),
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const KelolaLabelScreen(),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
+                  if (!isTransfer) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      isPengeluaran ? 'Label Pengeluaran' : 'Label Pemasukan',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                    orElse: () => const CircularProgressIndicator(),
-                  ),
+                    const SizedBox(height: 8),
+                    labelState.maybeWhen(
+                      data: (labelList) {
+                        final targetTipe = isPemasukan
+                            ? TipeLabel.pemasukan
+                            : TipeLabel.pengeluaran;
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ...labelList
+                                .where(
+                                  (l) =>
+                                      l.tipe == targetTipe &&
+                                      (!l.isDibekukan ||
+                                          _selectedLabelIds.contains(l.id)),
+                                )
+                                .map(
+                                  (l) => FilterChip(
+                                    label: Text(l.nama),
+                                    selected: _selectedLabelIds.contains(l.id),
+                                    onSelected: (selected) {
+                                      setState(() {
+                                        if (selected) {
+                                          if (_selectedLabelIds.length >= 10) {
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                                  const SnackBar(
+                                                    content: Text(
+                                                      'Maksimal hanya 10 label yang dapat digunakan.',
+                                                    ),
+                                                  ),
+                                                );
+                                          } else {
+                                            _selectedLabelIds.add(l.id);
+                                          }
+                                        } else {
+                                          _selectedLabelIds.remove(l.id);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                ),
+                            ActionChip(
+                              label: const Text('Tambah'),
+                              avatar: const Icon(Icons.add, size: 16),
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => KelolaLabelScreen(
+                                      initialTipe: targetTipe,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        );
+                      },
+                      orElse: () => const CircularProgressIndicator(),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   ListTile(
                     title: const Text('Tanggal & Waktu'),
@@ -360,25 +383,15 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
                       );
 
                       if (date != null) {
-                        final pList =
-                            ref.read(pembukuanControllerProvider).value ?? [];
-                        final isTerkunci = pList.any(
-                          (p) =>
-                              p.tahun == date.year &&
-                              p.bulan == date.month &&
-                              p.isTerkunci,
-                        );
-
-                        if (isTerkunci) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Peringatan: Bulan pada tanggal ini sudah dibukukan/dikunci.',
-                                ),
+                        if (MonthlyFreezeGuard.isFrozen(date) &&
+                            context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Info: Bulan pada tanggal ini sudah membeku. Penyimpanan akan meminta 2x konfirmasi.',
                               ),
-                            );
-                          }
+                            ),
+                          );
                         }
                         setState(() => _selectedDate = date);
                       }
@@ -418,32 +431,13 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
     return res;
   }
 
-  void _simpanTransaksi() {
-    final pList = ref.read(pembukuanControllerProvider).value ?? [];
-    final isTerkunci = pList.any(
-      (p) =>
-          p.tahun == _selectedDate.year &&
-          p.bulan == _selectedDate.month &&
-          p.isTerkunci,
-    );
-
-    if (isTerkunci) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Simpan ditolak! Tanggal transaksi berada pada bulan yang telah dibukukan. Buka kunci bulan di Pengaturan terlebih dahulu.',
-          ),
-        ),
-      );
-      return;
-    }
-
+  Future<void> _simpanTransaksi() async {
+    final isTransfer = widget.tipeTransaksi == TipeTransaksi.transfer;
     if (_nominalController.text.isEmpty ||
         (_selectedAkunSumberId == null &&
             widget.tipeTransaksi != TipeTransaksi.pemasukan) ||
-        (_selectedAkunTujuanId == null &&
-            widget.tipeTransaksi == TipeTransaksi.transfer) ||
-        _selectedLabelIds.isEmpty) {
+        (_selectedAkunTujuanId == null && isTransfer) ||
+        (!isTransfer && _selectedLabelIds.isEmpty)) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Isi field wajib!')));
       return;
@@ -466,6 +460,17 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
 
     final catatanFormatted = _autoFormatText(_catatanController.text);
 
+    final confirmed = await MonthlyFreezeGuard.confirmModification(
+      context,
+      waktu: widget.dataEdit?.waktu ?? _selectedDate,
+      additionalDate: _selectedDate,
+      actionLabel: widget.dataEdit != null
+          ? 'mengubah transaksi ini'
+          : 'menambahkan transaksi pada bulan beku',
+      itemDescription: catatanFormatted,
+    );
+    if (!confirmed || !mounted) return;
+
     final transaksi = TransaksiModel(
       id:
           widget.dataEdit?.id ??
@@ -476,7 +481,7 @@ class _FormTransaksiScreenState extends ConsumerState<FormTransaksiScreen> {
       kuantitas: qty,
       akunSumberId: _selectedAkunSumberId,
       akunTujuanId: _selectedAkunTujuanId,
-      labelId: _selectedLabelIds.join(','),
+      labelId: isTransfer ? null : _selectedLabelIds.join(','),
       waktu: _selectedDate,
       catatan: catatanFormatted,
     );

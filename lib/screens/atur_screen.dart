@@ -10,13 +10,15 @@ import '../controllers/akun_controller.dart';
 import '../controllers/label_controller.dart';
 import '../controllers/transaksi_controller.dart';
 import '../controllers/utang_piutang_controller.dart';
+import '../controllers/pinjam_barang_controller.dart';
+import '../controllers/titip_barang_controller.dart';
+import '../controllers/tukar_uang_controller.dart';
 import '../controllers/theme_provider.dart';
 import '../repositories/database_repository.dart';
-import '../services/backup_service.dart';
+import '../utils/app_typography.dart';
 import 'kelola_akun_screen.dart';
+import 'kelola_data.dart';
 import 'kelola_label_screen.dart';
-import 'pencadangan_screen.dart';
-import 'pembukuan_screen.dart';
 import 'tentang_aplikasi_screen.dart';
 
 final profilProvider = FutureProvider<Map<String, dynamic>?>((ref) async {
@@ -141,78 +143,98 @@ class _AturScreenState extends ConsumerState<AturScreen> {
     final themeMode = ref.watch(themeProvider);
     final isDark = themeMode == ThemeMode.dark;
     final profilAsync = ref.watch(profilProvider);
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Pengaturan')),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isTwoColumns = constraints.maxWidth > 600;
+      appBar: AppBar(
+        title: const Text(
+          'Pengaturan',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.appBarHeadingStyle,
+        ),
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isTwoColumns = constraints.maxWidth > 600;
 
-          // --- WIDGET BARIS ATAS: PROFIL ---
-          final profilCard = Card(
-            clipBehavior: Clip.antiAlias,
-            child: profilAsync.when(
-              data: (profil) => Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Row(
+            // --- WIDGET BARIS ATAS: PROFIL ---
+            final profilCard = Card.filled(
+              margin: EdgeInsets.zero,
+              color: Theme.of(context).scaffoldBackgroundColor,
+              clipBehavior: Clip.antiAlias,
+              child: profilAsync.when(
+                data: (profil) => Stack(
                   children: [
-                    CircleAvatar(
-                      radius: 30,
-                      backgroundImage:
-                          profil != null && profil['fotoBase64'] != null
-                          ? MemoryImage(base64Decode(profil['fotoBase64']))
-                          : null,
-                      child: profil == null || profil['fotoBase64'] == null
-                          ? const Icon(Icons.person, size: 30)
-                          : null,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            profil?['nama']?.isNotEmpty == true
-                                ? profil!['nama']
-                                : 'Pengguna',
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            CircleAvatar(
+                              radius: 40,
+                              backgroundImage:
+                                  profil != null && profil['fotoBase64'] != null
+                                  ? MemoryImage(
+                                      base64Decode(profil['fotoBase64']),
+                                    )
+                                  : null,
+                              child:
+                                  profil == null || profil['fotoBase64'] == null
+                                  ? const Icon(Icons.person, size: 40)
+                                  : null,
                             ),
-                          ),
-                          InkWell(
-                            onTap: () => _editProfil(profil),
-                            child: const Text(
-                              'Edit Profil',
-                              style: TextStyle(
-                                color: Colors.blue,
-                                fontWeight: FontWeight.w500,
+                            const SizedBox(height: 12),
+                            Text(
+                              profil?['nama']?.isNotEmpty == true
+                                  ? profil!['nama']
+                                  : 'Pengguna',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                fontVariations:
+                                    AppTypography.headingFontVariations,
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: IconButton(
+                        tooltip: 'Edit Profil',
+                        icon: const Icon(Icons.edit_rounded),
+                        onPressed: () => _editProfil(profil),
                       ),
                     ),
                   ],
                 ),
+                loading: () => const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (_, _) => const SizedBox.shrink(),
               ),
-              loading: () => const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-              error: (_, _) => const SizedBox.shrink(),
-            ),
-          );
+            );
 
-          // --- DAFTAR CARD KOLOM KIRI ---
-          final listKolomKiri = <Widget>[
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.dark_mode),
-                  title: const Text('Mode Gelap'),
-                  trailing: Switch(
+            // --- DAFTAR CARD KOLOM KIRI ---
+            final listKolomKiri = <Widget>[
+              Card.filled(
+                color: colorScheme.surfaceContainerLow,
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: SwitchListTile(
+                    secondary: Icon(
+                      isDark ? Icons.dark_mode : Icons.light_mode,
+                    ),
+                    title: const Text('Mode Gelap'),
                     value: isDark,
                     onChanged: (value) {
                       ref.read(themeProvider.notifier).toggleTheme(value);
@@ -220,236 +242,178 @@ class _AturScreenState extends ConsumerState<AturScreen> {
                   ),
                 ),
               ),
-            ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.account_balance_wallet),
-                  title: const Text('Kelola Akun'),
-                  subtitle: const Text('Tambah, edit, atau hapus akun'),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const KelolaAkunScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.label),
-                  title: const Text('Kelola Label'),
-                  subtitle: const Text('Tambah, edit, atau hapus label'),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const KelolaLabelScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.lock_clock, color: Colors.indigo),
-                  title: const Text('Pembukuan Bulanan'),
-                  subtitle: const Text('Kunci/buka transaksi bulanan'),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const PembukuanScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ];
-
-          // --- DAFTAR CARD KOLOM KANAN ---
-          final listKolomKanan = <Widget>[
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.backup, color: Colors.blue),
-                  title: const Text('Pencadangan'),
-                  subtitle: const Text('Backup Cloud & Lokal'),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const PencadanganScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.folder),
-                  title: const Text('Simpan CSV'),
-                  subtitle: const Text('Simpan berkas .csv di perangkat'),
-                  onTap: () async {
-                    try {
-                      final backupService = BackupService(
-                        ref.read(databaseRepositoryProvider),
-                      );
-                      final path = await backupService.simpanCsvKeFolder();
-
-                      if (context.mounted && path != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('CSV tersimpan')),
-                        );
-                      }
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Gagal menyimpan: $e')),
-                        );
-                      }
-                    }
-                  },
-                ),
-              ),
-            ),
-            if (Platform.isAndroid)
-              Card(
+              Card.filled(
+                color: colorScheme.surfaceContainerLow,
                 clipBehavior: Clip.antiAlias,
                 child: Center(
                   child: ListTile(
-                    leading: const Icon(Icons.share),
-                    title: const Text('Bagikan CSV'),
-                    subtitle: const Text('Bagikan berkas .csv'),
-                    onTap: () async {
-                      final backupService = BackupService(
-                        ref.read(databaseRepositoryProvider),
+                    leading: const Icon(Icons.account_balance_wallet),
+                    title: const Text('Kelola Akun'),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const KelolaAkunScreen(),
+                        ),
                       );
-                      await backupService.bagikanCsvLangsung();
                     },
                   ),
                 ),
               ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.info),
-                  title: const Text('Tentang Aplikasi'),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const TentangAplikasiScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Center(
-                child: ListTile(
-                  leading: const Icon(Icons.warning, color: Colors.red),
-                  title: const Text(
-                    'RESET SELURUH DATABASE',
-                    style: TextStyle(color: Colors.red),
+              Card.filled(
+                color: colorScheme.surfaceContainerLow,
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: ListTile(
+                    leading: const Icon(Icons.label),
+                    title: const Text('Kelola Label'),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const KelolaLabelScreen(),
+                        ),
+                      );
+                    },
                   ),
-                  onTap: () => _tampilDialogReset(context, ref),
                 ),
               ),
-            ),
-          ];
+            ];
 
-          // --- PENYUSUNAN ITEM GRID ---
-          // Susun berselang-seling saat 2 kolom agar urutan kolom kiri & kanan sesuai
-          final List<Widget> gridItems = [];
-          if (isTwoColumns) {
-            final maxLen = listKolomKiri.length > listKolomKanan.length
-                ? listKolomKiri.length
-                : listKolomKanan.length;
-            for (int i = 0; i < maxLen; i++) {
-              gridItems.add(
-                i < listKolomKiri.length ? listKolomKiri[i] : const SizedBox(),
-              );
-              gridItems.add(
-                i < listKolomKanan.length
-                    ? listKolomKanan[i]
-                    : const SizedBox(),
-              );
+            // --- DAFTAR CARD KOLOM KANAN ---
+            final listKolomKanan = <Widget>[
+              Card.filled(
+                color: colorScheme.surfaceContainerLow,
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.storage_rounded,
+                      color: Colors.blue,
+                    ),
+                    title: const Text('Kelola Data'),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const KelolaDataScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Card.filled(
+                color: colorScheme.surfaceContainerLow,
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: ListTile(
+                    leading: const Icon(Icons.info),
+                    title: const Text('Tentang Aplikasi'),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const TentangAplikasiScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Card.filled(
+                color: colorScheme.surfaceContainerLow,
+                clipBehavior: Clip.antiAlias,
+                child: Center(
+                  child: ListTile(
+                    leading: const Icon(Icons.warning, color: Colors.red),
+                    title: const Text(
+                      'RESET SELURUH DATABASE',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                    onTap: () => _tampilDialogReset(context, ref),
+                  ),
+                ),
+              ),
+            ];
+
+            // --- PENYUSUNAN ITEM GRID ---
+            // Susun berselang-seling saat 2 kolom agar urutan kolom kiri & kanan sesuai
+            final List<Widget> gridItems = [];
+            if (isTwoColumns) {
+              final maxLen = listKolomKiri.length > listKolomKanan.length
+                  ? listKolomKiri.length
+                  : listKolomKanan.length;
+              for (int i = 0; i < maxLen; i++) {
+                gridItems.add(
+                  i < listKolomKiri.length
+                      ? listKolomKiri[i]
+                      : const SizedBox(),
+                );
+                gridItems.add(
+                  i < listKolomKanan.length
+                      ? listKolomKanan[i]
+                      : const SizedBox(),
+                );
+              }
+            } else {
+              gridItems.addAll(listKolomKiri);
+              gridItems.addAll(listKolomKanan);
             }
-          } else {
-            gridItems.addAll(listKolomKiri);
-            gridItems.addAll(listKolomKanan);
-          }
 
-          final isDesktopPlatform =
-              Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-          const double minDesktopWidth =
-              650.0; // Batas lebar minimum absolut di desktop
+            final isDesktopPlatform =
+                Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+            const double minDesktopWidth =
+                650.0; // Batas lebar minimum absolut di desktop
 
-          // Menghitung lebar konten agar tidak pernah kurang dari minDesktopWidth di desktop
-          final double contentWidth = isDesktopPlatform
-              ? (constraints.maxWidth < minDesktopWidth
-                    ? minDesktopWidth
-                    : constraints.maxWidth)
-              : constraints.maxWidth;
+            // Menghitung lebar konten agar tidak pernah kurang dari minDesktopWidth di desktop
+            final double contentWidth = isDesktopPlatform
+                ? (constraints.maxWidth < minDesktopWidth
+                      ? minDesktopWidth
+                      : constraints.maxWidth)
+                : constraints.maxWidth;
 
-          return SingleChildScrollView(
-            scrollDirection: Axis.vertical,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: isDesktopPlatform
-                  ? const AlwaysScrollableScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
-              child: SizedBox(
-                width: contentWidth,
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1000),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Baris 1: Profil
-                          profilCard,
-                          const SizedBox(height: 16),
+            return SingleChildScrollView(
+              scrollDirection: Axis.vertical,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: isDesktopPlatform
+                    ? const AlwaysScrollableScrollPhysics()
+                    : const NeverScrollableScrollPhysics(),
+                child: SizedBox(
+                  width: contentWidth,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1000),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Baris 1: Profil
+                            profilCard,
+                            const SizedBox(height: 16),
 
-                          // Baris 2: Grid Menu dengan tinggi seragam (76px)
-                          GridView.count(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            crossAxisCount: isTwoColumns ? 2 : 1,
-                            mainAxisExtent: 76,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 8,
-                            children: gridItems,
-                          ),
-                        ],
+                            // Baris 2: Grid Menu dengan tinggi seragam (76px)
+                            GridView.count(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              crossAxisCount: isTwoColumns ? 2 : 1,
+                              mainAxisExtent: 76,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 8,
+                              children: gridItems,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     ); // Penutup Scaffold
   }
@@ -508,6 +472,9 @@ class _AturScreenState extends ConsumerState<AturScreen> {
                 ref.invalidate(labelControllerProvider);
                 ref.invalidate(transaksiControllerProvider);
                 ref.invalidate(utangPiutangControllerProvider);
+                ref.invalidate(pinjamBarangControllerProvider);
+                ref.invalidate(titipBarangControllerProvider);
+                ref.invalidate(tukarUangControllerProvider);
                 ref.invalidate(profilProvider);
 
                 if (dialogContext.mounted) {

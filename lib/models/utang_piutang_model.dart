@@ -8,6 +8,7 @@ class UtangPiutangModel {
   final String? akunId;
   final DateTime waktu;
   final DateTime tenggatWaktu;
+  final DateTime? tanggalPelunasan;
   final String catatan;
   final bool isLunas;
 
@@ -19,6 +20,7 @@ class UtangPiutangModel {
     this.akunId,
     required this.waktu,
     required this.tenggatWaktu,
+    this.tanggalPelunasan,
     required this.catatan,
     this.isLunas = false,
   });

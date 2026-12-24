@@ -3,150 +3,530 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../controllers/akun_controller.dart';
 import '../controllers/transaksi_controller.dart';
+import '../controllers/tukar_uang_controller.dart';
 import '../controllers/utang_piutang_controller.dart';
 import '../models/akun_model.dart';
+import '../models/transaksi_model.dart';
+import '../models/tukar_uang_model.dart';
+import '../models/utang_piutang_model.dart';
+import '../utils/app_typography.dart';
 
-class KelolaAkunScreen extends ConsumerWidget {
+class KelolaAkunScreen extends ConsumerStatefulWidget {
   const KelolaAkunScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final akunState = ref.watch(akunControllerProvider);
+  ConsumerState<KelolaAkunScreen> createState() => _KelolaAkunScreenState();
+}
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Kelola Akun')),
-      body: akunState.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => Center(child: Text('Error: $err')),
-        data: (akunList) {
-          if (akunList.isEmpty) {
-            return const SafeArea(child: Center(child: Text('Belum ada akun')));
-          }
-          return Center(
-            // Tambahkan Center
-            child: SingleChildScrollView(
-              // Tambahkan scroll horizontal
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                // Tambahkan batas lebar minimum
-                width: MediaQuery.of(context).size.width < 320
-                    ? 320
-                    : MediaQuery.of(context).size.width,
-                child: SafeArea(
-                  // SafeArea yang sudah ada
-                  bottom: true,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final w = constraints.maxWidth;
-                      final crossAxisCount = w > 1000 ? 4 : (w > 700 ? 3 : 1);
-                      return GridView.builder(
-                        // Tambahkan ruang di bawah (bottom: 80) agar daftar terakhir tidak terhalang FAB
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 80),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: crossAxisCount,
-                          mainAxisExtent:
-                              80, // Tinggi tetap untuk setiap item akun
-                          crossAxisSpacing: 8,
-                          mainAxisSpacing: 8,
-                        ),
-                        itemCount: akunList.length,
-                        itemBuilder: (context, index) {
-                          final akun = akunList[index];
-                          final isDibekukan = akun.isDibekukan;
+class _KelolaAkunScreenState extends ConsumerState<KelolaAkunScreen> {
+  static const int _maxBatchDelete = 5;
 
-                          return Card(
-                            elevation: 2,
-                            child: Center(
-                              child: ListTile(
-                                title: Text(
-                                  '${index + 1}. ${akun.nama}',
-                                  style: TextStyle(
-                                    decoration: isDibekukan
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                subtitle: isDibekukan
-                                    ? const Text(
-                                        'Dibekukan',
-                                        style: TextStyle(color: Colors.red),
-                                      )
-                                    : null,
-                                trailing: PopupMenuButton<String>(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  icon: const Icon(Icons.more_vert),
-                                  onSelected: (value) {
-                                    if (value == 'edit') {
-                                      _tampilFormEditAkun(context, ref, akun);
-                                    } else if (value == 'pulihkan') {
-                                      _pulihkanAkun(context, ref, akun);
-                                    } else if (value == 'hapus_bekukan') {
-                                      _cekDanHapusAtauBekukan(
-                                        context,
-                                        ref,
-                                        akun,
-                                      );
-                                    }
-                                  },
-                                  itemBuilder: (context) => [
-                                    if (!isDibekukan)
-                                      const PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Edit'),
-                                      ),
-                                    if (isDibekukan)
-                                      const PopupMenuItem(
-                                        value: 'pulihkan',
-                                        child: Text('Pulihkan'),
-                                      )
-                                    else
-                                      const PopupMenuItem(
-                                        value: 'hapus_bekukan',
-                                        child: Text('Hapus'),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
+  final Set<String> _selectedIds = {};
+
+  bool get _isSelectionMode => _selectedIds.isNotEmpty;
+
+  void _clearSelection() {
+    if (_selectedIds.isNotEmpty) {
+      setState(() => _selectedIds.clear());
+    }
+  }
+
+  void _toggleSelection(AkunModel akun) {
+    setState(() {
+      if (_selectedIds.contains(akun.id)) {
+        _selectedIds.remove(akun.id);
+      } else {
+        if (_selectedIds.length >= _maxBatchDelete) {
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Maksimal $_maxBatchDelete akun dapat dipilih sekaligus',
               ),
             ),
           );
-        },
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _tampilFormTambahAkun(context, ref),
-        child: const Icon(Icons.add),
+          return;
+        }
+        _selectedIds.add(akun.id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final akunState = ref.watch(akunControllerProvider);
+    final allAkun = akunState.value ?? [];
+    final selectedAkun = allAkun
+        .where((a) => _selectedIds.contains(a.id))
+        .toList();
+    final isSelecting = selectedAkun.isNotEmpty;
+    final colorScheme = Theme.of(context).colorScheme;
+    final totalDibekukan = allAkun.where((a) => a.isDibekukan).length;
+
+    return PopScope(
+      canPop: !isSelecting,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && isSelecting) {
+          _clearSelection();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: isSelecting
+              ? IconButton(
+                  tooltip: 'Batal pilih',
+                  icon: const Icon(Icons.close),
+                  onPressed: _clearSelection,
+                )
+              : null,
+          title: isSelecting
+              ? Text('${selectedAkun.length}/$_maxBatchDelete dipilih')
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Kelola Akun',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.appBarHeadingStyle,
+                    ),
+                    Text(
+                      totalDibekukan > 0
+                          ? 'Total ${allAkun.length} akun • $totalDibekukan dibekukan'
+                          : 'Total ${allAkun.length} akun',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        body: SafeArea(
+          child: akunState.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (err, stack) => Center(child: Text('Error: $err')),
+            data: (akunList) {
+              if (akunList.isEmpty) {
+                return const Center(child: Text('Belum ada akun'));
+              }
+
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final w = constraints.maxWidth;
+                  final crossAxisCount = w > 1000 ? 4 : (w > 700 ? 3 : 2);
+                  return GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 88),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      mainAxisExtent: 54,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                    ),
+                    itemCount: akunList.length,
+                    itemBuilder: (context, index) {
+                      final akun = akunList[index];
+                      final isDibekukan = akun.isDibekukan;
+                      final isSelected = _selectedIds.contains(akun.id);
+
+                      return Card.filled(
+                        margin: EdgeInsets.zero,
+                        clipBehavior: Clip.antiAlias,
+                        color: isSelected
+                            ? colorScheme.primaryContainer
+                            : colorScheme.surfaceContainerHighest,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: isSelected
+                              ? BorderSide(
+                                  color: colorScheme.primary,
+                                  width: 1.5,
+                                )
+                              : BorderSide.none,
+                        ),
+                        child: InkWell(
+                          onLongPress: () => _toggleSelection(akun),
+                          onTap: _isSelectionMode
+                              ? () => _toggleSelection(akun)
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        akun.nama,
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        overflow: TextOverflow.fade,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          decoration: isDibekukan
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                          color: isSelected
+                                              ? colorScheme.onPrimaryContainer
+                                              : (isDibekukan
+                                                    ? colorScheme
+                                                          .onSurfaceVariant
+                                                    : null),
+                                        ),
+                                      ),
+                                      if (isDibekukan)
+                                        Text(
+                                          'Dibekukan',
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          overflow: TextOverflow.fade,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: colorScheme.error,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected) ...[
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 18,
+                                    color: colorScheme.primary,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        floatingActionButton: SafeArea(
+          top: false,
+          bottom: false,
+          child: isSelecting
+              ? _buildSelectionFabs(context, selectedAkun, colorScheme)
+              : FloatingActionButton(
+                  heroTag: 'fab_tambah_akun',
+                  onPressed: () => _tampilFormTambahAkun(context, ref),
+                  child: const Icon(Icons.add),
+                ),
+        ),
       ),
     );
   }
 
-  void _cekDanHapusAtauBekukan(
+  Widget _buildSelectionFabs(
     BuildContext context,
-    WidgetRef ref,
-    AkunModel akun,
+    List<AkunModel> selectedAkun,
+    ColorScheme colorScheme,
   ) {
-    final transaksiList = ref.read(transaksiControllerProvider).value ?? [];
-    final utangList = ref.read(utangPiutangControllerProvider).value ?? [];
+    final isSingle = selectedAkun.length == 1;
+    final singleAkun = isSingle ? selectedAkun.first : null;
 
-    final isDigunakanDiTransaksi = transaksiList.any(
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isSingle && singleAkun != null) ...[
+          if (singleAkun.isDibekukan)
+            FloatingActionButton.extended(
+              heroTag: 'fab_pulihkan_akun',
+              onPressed: () => _pulihkanAkun(context, ref, singleAkun),
+              icon: const Icon(Icons.restore_rounded),
+              label: const Text('Pulihkan'),
+            )
+          else
+            FloatingActionButton.extended(
+              heroTag: 'fab_edit_akun',
+              onPressed: () => _tampilFormEditAkun(context, ref, singleAkun),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Edit'),
+            ),
+          const SizedBox(width: 12),
+        ],
+        FloatingActionButton.extended(
+          heroTag: 'fab_hapus_akun',
+          backgroundColor: colorScheme.errorContainer,
+          foregroundColor: colorScheme.onErrorContainer,
+          onPressed: () =>
+              _cekDanHapusAtauBekukanBanyak(context, ref, selectedAkun),
+          icon: const Icon(Icons.delete_outline),
+          label: Text(
+            selectedAkun.length > 1
+                ? 'Hapus (${selectedAkun.length})'
+                : 'Hapus',
+          ),
+        ),
+      ],
+    );
+  }
+
+  bool _isAkunDigunakan(
+    AkunModel akun,
+    List<TransaksiModel> transaksiList,
+    List<UtangPiutangModel> utangList,
+    List<TukarUangModel> tukarList,
+  ) {
+    final inTransaksi = transaksiList.any(
       (t) => t.akunSumberId == akun.id || t.akunTujuanId == akun.id,
     );
-    final isDigunakanDiUtang = utangList.any((u) => u.akunId == akun.id);
+    if (inTransaksi) return true;
+    final inUtang = utangList.any((u) => u.akunId == akun.id);
+    if (inUtang) return true;
+    return tukarList.any(
+      (tk) => tk.akunDiberikanId == akun.id || tk.akunDiterimaId == akun.id,
+    );
+  }
 
-    if (isDigunakanDiTransaksi || isDigunakanDiUtang) {
-      _tampilDialogBekukanAkun(context, ref, akun);
-    } else {
-      _tampilDialogHapusAkun(context, ref, akun);
+  void _cekDanHapusAtauBekukanBanyak(
+    BuildContext context,
+    WidgetRef ref,
+    List<AkunModel> selectedAkun,
+  ) {
+    if (selectedAkun.isEmpty) return;
+    final transaksiList = ref.read(transaksiControllerProvider).value ?? [];
+    final utangList = ref.read(utangPiutangControllerProvider).value ?? [];
+    final tukarList = ref.read(tukarUangControllerProvider).value ?? [];
+
+    if (selectedAkun.length == 1) {
+      final akun = selectedAkun.first;
+      final isDigunakan = _isAkunDigunakan(
+        akun,
+        transaksiList,
+        utangList,
+        tukarList,
+      );
+      if (isDigunakan) {
+        if (akun.isDibekukan) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Akun "${akun.nama}" sudah dibekukan karena masih digunakan pada catatan',
+              ),
+            ),
+          );
+          _clearSelection();
+        } else {
+          _tampilDialogBekukanAkun(context, ref, akun);
+        }
+      } else {
+        _tampilDialogHapusAkun(context, ref, akun);
+      }
+      return;
     }
+
+    final bisaDihapus = <AkunModel>[];
+    final harusDibekukan = <AkunModel>[];
+    final sudahDibekukan = <AkunModel>[];
+
+    for (final akun in selectedAkun) {
+      if (_isAkunDigunakan(akun, transaksiList, utangList, tukarList)) {
+        if (akun.isDibekukan) {
+          sudahDibekukan.add(akun);
+        } else {
+          harusDibekukan.add(akun);
+        }
+      } else {
+        bisaDihapus.add(akun);
+      }
+    }
+
+    if (bisaDihapus.isEmpty && harusDibekukan.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Semua akun terpilih sudah dibekukan karena masih digunakan pada catatan',
+          ),
+        ),
+      );
+      _clearSelection();
+      return;
+    }
+
+    if (bisaDihapus.isEmpty) {
+      final buffer = StringBuffer();
+      buffer.writeln(
+        '${harusDibekukan.length} akun tidak bisa dihapus karena terikat pada transaksi/utang/tukar uang dan akan dibekukan:',
+      );
+      buffer.writeln();
+      for (final a in harusDibekukan) {
+        buffer.writeln('• ${a.nama}');
+      }
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Akun Sedang Digunakan'),
+          content: SingleChildScrollView(child: Text(buffer.toString().trim())),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await ref
+                    .read(akunControllerProvider.notifier)
+                    .updateBanyakAkun(
+                      harusDibekukan
+                          .map((a) => a.copyWith(isDibekukan: true))
+                          .toList(),
+                    );
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+                if (mounted) {
+                  _clearSelection();
+                }
+              },
+              child: const Text('Bekukan'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    _tampilDialogHapusBatchAkun(
+      context,
+      ref,
+      bisaDihapus: bisaDihapus,
+      harusDibekukan: harusDibekukan,
+      sudahDibekukan: sudahDibekukan,
+    );
+  }
+
+  void _tampilDialogHapusBatchAkun(
+    BuildContext context,
+    WidgetRef ref, {
+    required List<AkunModel> bisaDihapus,
+    required List<AkunModel> harusDibekukan,
+    required List<AkunModel> sudahDibekukan,
+  }) {
+    bool isChecked = false;
+    final textController = TextEditingController();
+    final hasFreeze = harusDibekukan.isNotEmpty || sudahDibekukan.isNotEmpty;
+    final title = hasFreeze
+        ? 'Hapus & Bekukan Akun'
+        : 'Hapus ${bisaDihapus.length} Akun';
+    final buffer = StringBuffer();
+    if (hasFreeze) {
+      buffer.writeln('Akan dihapus permanen (${bisaDihapus.length}):');
+      for (final a in bisaDihapus) {
+        buffer.writeln('• ${a.nama}');
+      }
+      if (harusDibekukan.isNotEmpty) {
+        buffer.writeln();
+        buffer.writeln(
+          'Sedang digunakan, akan dibekukan (${harusDibekukan.length}):',
+        );
+        for (final a in harusDibekukan) {
+          buffer.writeln('• ${a.nama}');
+        }
+      }
+      if (sudahDibekukan.isNotEmpty) {
+        buffer.writeln();
+        buffer.writeln(
+          'Sudah dibekukan (${sudahDibekukan.length}): ${sudahDibekukan.map((a) => a.nama).join(', ')}',
+        );
+      }
+    } else {
+      buffer.writeln(
+        'Apakah Anda yakin ingin menghapus permanen ${bisaDihapus.length} akun berikut?',
+      );
+      buffer.writeln();
+      for (final a in bisaDihapus) {
+        buffer.writeln('• ${a.nama}');
+      }
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (contextState, setStateDialog) {
+          return AlertDialog(
+            title: Text(title),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(buffer.toString().trim()),
+                  const SizedBox(height: 12),
+                  CheckboxListTile(
+                    title: const Text(
+                      'Saya paham akun tersebut akan dihapus permanen',
+                    ),
+                    value: isChecked,
+                    onChanged: (val) =>
+                        setStateDialog(() => isChecked = val ?? false),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: textController,
+                    maxLength: 20,
+                    decoration: const InputDecoration(
+                      labelText: 'Ketik "HAPUS" untuk konfirmasi',
+                      counterText: '',
+                    ),
+                    onChanged: (val) => setStateDialog(() {}),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: (isChecked && textController.text == 'HAPUS')
+                    ? () async {
+                        final notifier = ref.read(
+                          akunControllerProvider.notifier,
+                        );
+                        await notifier.hapusBanyakAkun(
+                          bisaDihapus.map((a) => a.id).toList(),
+                        );
+                        if (harusDibekukan.isNotEmpty) {
+                          await notifier.updateBanyakAkun(
+                            harusDibekukan
+                                .map((a) => a.copyWith(isDibekukan: true))
+                                .toList(),
+                          );
+                        }
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext);
+                        }
+                        if (mounted) {
+                          _clearSelection();
+                        }
+                      }
+                    : null,
+                child: Text(hasFreeze ? 'Lanjutkan' : 'Hapus'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   void _tampilDialogBekukanAkun(
@@ -173,6 +553,7 @@ class KelolaAkunScreen extends ConsumerWidget {
                   .read(akunControllerProvider.notifier)
                   .updateAkun(akunDibekukan);
               Navigator.pop(dialogContext);
+              _clearSelection();
             },
             child: const Text('Bekukan'),
           ),
@@ -201,7 +582,8 @@ class KelolaAkunScreen extends ConsumerWidget {
                   .read(akunControllerProvider.notifier)
                   .updateAkun(akunDipulihkan);
 
-              Navigator.pop(dialogContext); // Tutup dialog
+              Navigator.pop(dialogContext);
+              _clearSelection();
 
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -321,6 +703,7 @@ class KelolaAkunScreen extends ConsumerWidget {
               final akunUpdate = akunLama.copyWith(nama: namaEdit);
               ref.read(akunControllerProvider.notifier).updateAkun(akunUpdate);
               Navigator.pop(dialogContext);
+              _clearSelection();
             },
             child: const Text('Simpan'),
           ),
@@ -383,6 +766,7 @@ class KelolaAkunScreen extends ConsumerWidget {
                             .read(akunControllerProvider.notifier)
                             .hapusAkun(akun.id);
                         Navigator.pop(dialogContext);
+                        _clearSelection();
                       }
                     : null,
                 child: const Text('Hapus'),

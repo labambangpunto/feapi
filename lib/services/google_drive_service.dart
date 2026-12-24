@@ -37,11 +37,16 @@ class GoogleDriveService {
   static const String _refreshTokenKey = 'drive_refresh_token';
   static const _scopes = [drive.DriveApi.driveAppdataScope];
 
-  final GoogleSignIn _googleSignIn = GoogleSignIn(scopes: _scopes);
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+  Future<void>? _googleSignInInitFuture;
+  GoogleSignInAccount? _currentMobileAccount;
 
   // Penyimpanan sesi di RAM sebagai fallback utama saat runtime
   AutoRefreshingAuthClient? _desktopAuthClient;
+
+  Future<void> _ensureGoogleSignInInitialized() {
+    return _googleSignInInitFuture ??= GoogleSignIn.instance.initialize();
+  }
 
   Future<bool> hasSession() async {
     if (!kIsWeb &&
@@ -50,7 +55,13 @@ class GoogleDriveService {
       final savedToken = await _secureStorage.read(key: _refreshTokenKey);
       return savedToken != null;
     } else {
-      return await _googleSignIn.isSignedIn();
+      await _ensureGoogleSignInInitialized();
+      if (_currentMobileAccount != null) return true;
+      final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
+      if (attempt != null) {
+        _currentMobileAccount = await attempt;
+      }
+      return _currentMobileAccount != null;
     }
   }
 
@@ -126,12 +137,41 @@ class GoogleDriveService {
         return null;
       }
     } else {
-      final account = await _googleSignIn.signIn();
+      await _ensureGoogleSignInInitialized();
+
+      GoogleSignInAccount? account = _currentMobileAccount;
       if (account == null) {
+        final attempt = GoogleSignIn.instance
+            .attemptLightweightAuthentication();
+        if (attempt != null) {
+          account = await attempt;
+        }
+      }
+
+      if (account == null) {
+        if (!GoogleSignIn.instance.supportsAuthenticate()) {
+          return null;
+        }
+        try {
+          account = await GoogleSignIn.instance.authenticate(
+            scopeHint: _scopes,
+          );
+        } on GoogleSignInException catch (e) {
+          debugPrint('Google Sign-In Error: $e');
+          return null;
+        }
+      }
+
+      _currentMobileAccount = account;
+
+      final headers = await account.authorizationClient.authorizationHeaders(
+        _scopes,
+        promptIfNecessary: true,
+      );
+      if (headers == null) {
         return null;
       }
 
-      final headers = await account.authHeaders;
       final client = GoogleAuthClient(headers);
       return drive.DriveApi(client);
     }
@@ -173,10 +213,12 @@ class GoogleDriveService {
     }
 
     final fileId = fileList.files!.first.id!;
-    final media = await api.files.get(
-      fileId,
-      downloadOptions: drive.DownloadOptions.fullMedia,
-    ) as drive.Media;
+    final media =
+        await api.files.get(
+              fileId,
+              downloadOptions: drive.DownloadOptions.fullMedia,
+            )
+            as drive.Media;
 
     final List<int> dataStore = [];
     await for (final data in media.stream) {
@@ -193,7 +235,9 @@ class GoogleDriveService {
       _desktopAuthClient = null;
       await _secureStorage.delete(key: _refreshTokenKey);
     } else {
-      await _googleSignIn.signOut();
+      await _ensureGoogleSignInInitialized();
+      await GoogleSignIn.instance.signOut();
+      _currentMobileAccount = null;
     }
   }
 }
