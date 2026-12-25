@@ -28,7 +28,15 @@ android {
     }
 
     buildTypes {
-        release {
+        getByName("release") {
+            // Penandatanganan rilis ditangani melalui GUI wizard
+            // Build > Generate Signed App Bundle / APK di Android Studio
+            // (tidak ada path keystore atau password yang di-hardcode di sini).
+        }
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        maybeCreate("profile").apply {
             signingConfig = signingConfigs.getByName("debug")
         }
     }

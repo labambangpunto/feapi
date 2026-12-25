@@ -1430,11 +1430,25 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
       return;
     }
 
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final minDate = DateTime(
+      item.waktu.year,
+      item.waktu.month,
+      item.waktu.day,
+    );
+    final maxDate = minDate.isAfter(DateTime(2100))
+        ? minDate
+        : DateTime(2100);
+    final initialDate = today.isBefore(minDate)
+        ? minDate
+        : (today.isAfter(maxDate) ? maxDate : today);
+
     final tanggalKembali = await showDatePicker(
       context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+      initialDate: initialDate,
+      firstDate: minDate,
+      lastDate: maxDate,
       helpText: 'Pilih Tanggal Pengembalian',
       confirmText: 'Simpan',
       cancelText: 'Batal',
