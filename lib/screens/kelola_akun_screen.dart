@@ -9,7 +9,7 @@ import '../models/akun_model.dart';
 import '../models/transaksi_model.dart';
 import '../models/tukar_uang_model.dart';
 import '../models/utang_piutang_model.dart';
-import '../utils/app_typography.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 
 class KelolaAkunScreen extends ConsumerStatefulWidget {
   const KelolaAkunScreen({super.key});
@@ -63,6 +63,25 @@ class _KelolaAkunScreenState extends ConsumerState<KelolaAkunScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final totalDibekukan = allAkun.where((a) => a.isDibekukan).length;
 
+    final sliverAppBar = CollapsingSliverAppBar(
+      leading: isSelecting
+          ? IconButton(
+              tooltip: 'Batal pilih',
+              icon: const Icon(Icons.close),
+              onPressed: _clearSelection,
+            )
+          : null,
+      title: isSelecting
+          ? '${selectedAkun.length}/$_maxBatchDelete dipilih'
+          : 'Kelola Akun',
+      subtitle: isSelecting
+          ? null
+          : (totalDibekukan > 0
+                ? 'Total ${allAkun.length} akun • $totalDibekukan dibekukan'
+                : 'Total ${allAkun.length} akun'),
+      subtitleColor: colorScheme.onSurfaceVariant,
+    );
+
     return PopScope(
       canPop: !isSelecting,
       onPopInvokedWithResult: (didPop, result) {
@@ -71,151 +90,168 @@ class _KelolaAkunScreenState extends ConsumerState<KelolaAkunScreen> {
         }
       },
       child: Scaffold(
-        appBar: AppBar(
-          leading: isSelecting
-              ? IconButton(
-                  tooltip: 'Batal pilih',
-                  icon: const Icon(Icons.close),
-                  onPressed: _clearSelection,
-                )
-              : null,
-          title: isSelecting
-              ? Text('${selectedAkun.length}/$_maxBatchDelete dipilih')
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Kelola Akun',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.appBarHeadingStyle,
-                    ),
-                    Text(
-                      totalDibekukan > 0
-                          ? 'Total ${allAkun.length} akun • $totalDibekukan dibekukan'
-                          : 'Total ${allAkun.length} akun',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: colorScheme.onSurfaceVariant,
+        body: akunState.when(
+          loading: () => CustomScrollView(
+            slivers: [
+              sliverAppBar,
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            ],
+          ),
+          error: (err, stack) => CustomScrollView(
+            slivers: [
+              sliverAppBar,
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: Text('Error: $err')),
+              ),
+            ],
+          ),
+          data: (akunList) {
+            if (akunList.isEmpty) {
+              return CustomScrollView(
+                physics: CollapsingSliverAppBar.physicsFor(context),
+                slivers: [
+                  sliverAppBar,
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: Text('Belum ada akun')),
+                  ),
+                ],
+              );
+            }
+
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final mediaPadding = MediaQuery.paddingOf(context);
+                final w = (constraints.maxWidth - mediaPadding.horizontal)
+                    .clamp(0.0, double.infinity);
+                final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+                  context,
+                  viewportHeight: constraints.maxHeight,
+                  mediaPadding: mediaPadding,
+                );
+                final crossAxisCount = w > 1000 ? 4 : (w > 700 ? 3 : 2);
+                return CustomScrollView(
+                  physics: CollapsingSliverAppBar.physicsFor(context),
+                  slivers: [
+                    sliverAppBar,
+                    SliverSafeArea(
+                      top: false,
+                      sliver: SliverToBoxAdapter(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: minBodyHeight),
+                          child: GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 88),
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: crossAxisCount,
+                                  mainAxisExtent: 54,
+                                  crossAxisSpacing: 8,
+                                  mainAxisSpacing: 8,
+                                ),
+                            itemCount: akunList.length,
+                            itemBuilder: (context, index) {
+                              final akun = akunList[index];
+                              final isDibekukan = akun.isDibekukan;
+                              final isSelected = _selectedIds.contains(akun.id);
+
+                              return Card.filled(
+                                margin: EdgeInsets.zero,
+                                clipBehavior: Clip.antiAlias,
+                                color: isSelected
+                                    ? colorScheme.primaryContainer
+                                    : colorScheme.surfaceContainerHighest,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: isSelected
+                                      ? BorderSide(
+                                          color: colorScheme.primary,
+                                          width: 1.5,
+                                        )
+                                      : BorderSide.none,
+                                ),
+                                child: InkWell(
+                                  onLongPress: () => _toggleSelection(akun),
+                                  onTap: _isSelectionMode
+                                      ? () => _toggleSelection(akun)
+                                      : null,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                akun.nama,
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.fade,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  decoration: isDibekukan
+                                                      ? TextDecoration
+                                                            .lineThrough
+                                                      : null,
+                                                  color: isSelected
+                                                      ? colorScheme
+                                                            .onPrimaryContainer
+                                                      : (isDibekukan
+                                                            ? colorScheme
+                                                                  .onSurfaceVariant
+                                                            : null),
+                                                ),
+                                              ),
+                                              if (isDibekukan)
+                                                Text(
+                                                  'Dibekukan',
+                                                  maxLines: 1,
+                                                  softWrap: false,
+                                                  overflow: TextOverflow.fade,
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: colorScheme.error,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (isSelected) ...[
+                                          const SizedBox(width: 6),
+                                          Icon(
+                                            Icons.check_circle_rounded,
+                                            size: 18,
+                                            color: colorScheme.primary,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       ),
                     ),
                   ],
-                ),
-        ),
-        body: SafeArea(
-          child: akunState.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (err, stack) => Center(child: Text('Error: $err')),
-            data: (akunList) {
-              if (akunList.isEmpty) {
-                return const Center(child: Text('Belum ada akun'));
-              }
-
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  final crossAxisCount = w > 1000 ? 4 : (w > 700 ? 3 : 2);
-                  return GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 88),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      mainAxisExtent: 54,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                    ),
-                    itemCount: akunList.length,
-                    itemBuilder: (context, index) {
-                      final akun = akunList[index];
-                      final isDibekukan = akun.isDibekukan;
-                      final isSelected = _selectedIds.contains(akun.id);
-
-                      return Card.filled(
-                        margin: EdgeInsets.zero,
-                        clipBehavior: Clip.antiAlias,
-                        color: isSelected
-                            ? colorScheme.primaryContainer
-                            : colorScheme.surfaceContainerHighest,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: isSelected
-                              ? BorderSide(
-                                  color: colorScheme.primary,
-                                  width: 1.5,
-                                )
-                              : BorderSide.none,
-                        ),
-                        child: InkWell(
-                          onLongPress: () => _toggleSelection(akun),
-                          onTap: _isSelectionMode
-                              ? () => _toggleSelection(akun)
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        akun.nama,
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        overflow: TextOverflow.fade,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          decoration: isDibekukan
-                                              ? TextDecoration.lineThrough
-                                              : null,
-                                          color: isSelected
-                                              ? colorScheme.onPrimaryContainer
-                                              : (isDibekukan
-                                                    ? colorScheme
-                                                          .onSurfaceVariant
-                                                    : null),
-                                        ),
-                                      ),
-                                      if (isDibekukan)
-                                        Text(
-                                          'Dibekukan',
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          overflow: TextOverflow.fade,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: colorScheme.error,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (isSelected) ...[
-                                  const SizedBox(width: 6),
-                                  Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 18,
-                                    color: colorScheme.primary,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-              );
-            },
-          ),
+                );
+              },
+            );
+          },
         ),
         floatingActionButton: SafeArea(
           top: false,

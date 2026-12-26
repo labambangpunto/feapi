@@ -22,6 +22,13 @@ class GoogleAuthClient extends http.BaseClient {
   }
 }
 
+class GoogleDriveSessionStatus {
+  final bool isSignedIn;
+  final String? email;
+
+  const GoogleDriveSessionStatus({required this.isSignedIn, this.email});
+}
+
 class GoogleDriveService {
   static final GoogleDriveService _instance = GoogleDriveService._internal();
   factory GoogleDriveService() => _instance;
@@ -41,11 +48,14 @@ class GoogleDriveService {
   );
   static const String _backupFileName = 'feapi_app_data.enc';
   static const String _refreshTokenKey = 'drive_refresh_token';
+  static const String _mobileSignedInKey = 'drive_mobile_signed_in';
+  static const String _accountEmailKey = 'drive_account_email';
   static const _scopes = [drive.DriveApi.driveAppdataScope];
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   Future<void>? _googleSignInInitFuture;
   GoogleSignInAccount? _currentMobileAccount;
+  String? _cachedAccountEmail;
 
   // Penyimpanan sesi di RAM sebagai cache aktif saat runtime
   AutoRefreshingAuthClient? _desktopAuthClient;
@@ -62,50 +72,78 @@ class GoogleDriveService {
     );
   }
 
-  Future<String?> _readDesktopRefreshToken() async {
+  Future<String?> _readStorageValue(String key) async {
     try {
-      final token = await _secureStorage.read(key: _refreshTokenKey);
-      if (token == null || token.trim().isEmpty) {
+      final value = await _secureStorage.read(key: key);
+      if (value == null || value.trim().isEmpty) {
         return null;
       }
-      return token.trim();
+      return value.trim();
     } on PlatformException catch (e) {
       debugPrint(
         'Secure storage read error (${e.code}): ${e.message ?? e.details}',
       );
       return null;
     } catch (e) {
-      debugPrint('Gagal membaca sesi dari secure storage: $e');
+      debugPrint('Gagal membaca $key dari secure storage: $e');
       return null;
     }
   }
 
-  Future<void> _saveDesktopRefreshToken(String refreshToken) async {
-    if (refreshToken.trim().isEmpty) return;
+  Future<void> _writeStorageValue(String key, String value) async {
+    if (value.trim().isEmpty) return;
     try {
-      await _secureStorage.write(
-        key: _refreshTokenKey,
-        value: refreshToken.trim(),
-      );
+      await _secureStorage.write(key: key, value: value.trim());
     } on PlatformException catch (e) {
       debugPrint(
         'Secure storage write error (${e.code}): ${e.message ?? e.details}',
       );
     } catch (e) {
-      debugPrint('Gagal menyimpan sesi ke secure storage: $e');
+      debugPrint('Gagal menyimpan $key ke secure storage: $e');
     }
   }
 
-  Future<void> _deleteDesktopRefreshToken() async {
+  Future<void> _deleteStorageValue(String key) async {
     try {
-      await _secureStorage.delete(key: _refreshTokenKey);
+      await _secureStorage.delete(key: key);
     } on PlatformException catch (e) {
       debugPrint(
         'Secure storage delete error (${e.code}): ${e.message ?? e.details}',
       );
     } catch (e) {
-      debugPrint('Gagal menghapus sesi dari secure storage: $e');
+      debugPrint('Gagal menghapus $key dari secure storage: $e');
     }
+  }
+
+  Future<String?> _readDesktopRefreshToken() =>
+      _readStorageValue(_refreshTokenKey);
+
+  Future<void> _saveDesktopRefreshToken(String refreshToken) =>
+      _writeStorageValue(_refreshTokenKey, refreshToken);
+
+  Future<void> _deleteDesktopRefreshToken() =>
+      _deleteStorageValue(_refreshTokenKey);
+
+  Future<void> _saveAccountEmail(String? email) async {
+    final trimmed = email?.trim();
+    if (trimmed == null || trimmed.isEmpty) return;
+    _cachedAccountEmail = trimmed;
+    await _writeStorageValue(_accountEmailKey, trimmed);
+  }
+
+  Future<String?> _readAccountEmail() async {
+    if (_cachedAccountEmail != null && _cachedAccountEmail!.isNotEmpty) {
+      return _cachedAccountEmail;
+    }
+    final stored = await _readStorageValue(_accountEmailKey);
+    _cachedAccountEmail = stored;
+    return stored;
+  }
+
+  Future<void> _clearStoredSessionMetadata() async {
+    _cachedAccountEmail = null;
+    await _deleteStorageValue(_mobileSignedInKey);
+    await _deleteStorageValue(_accountEmailKey);
   }
 
   void _setDesktopAuthClient(AutoRefreshingAuthClient client) {
@@ -140,25 +178,37 @@ class GoogleDriveService {
     return false;
   }
 
-  Future<bool> hasSession() async {
+  /// Mengecek status sesi secara non-interaktif (tanpa memunculkan dialog login).
+  Future<GoogleDriveSessionStatus> getSessionStatus() async {
     if (_isDesktop) {
-      if (_desktopAuthClient != null) return true;
-      final savedToken = await _readDesktopRefreshToken();
-      return savedToken != null;
-    } else {
-      await _ensureGoogleSignInInitialized();
-      if (_currentMobileAccount != null) return true;
-      try {
-        final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
-        if (attempt != null) {
-          _currentMobileAccount = await attempt;
-        }
-      } on GoogleSignInException catch (e) {
-        debugPrint('Google Sign-In lightweight auth error: $e');
-        return false;
+      final hasActiveSession =
+          _desktopAuthClient != null ||
+          (await _readDesktopRefreshToken()) != null;
+      if (!hasActiveSession) {
+        return const GoogleDriveSessionStatus(isSignedIn: false);
       }
-      return _currentMobileAccount != null;
+      final email = await _readAccountEmail();
+      return GoogleDriveSessionStatus(isSignedIn: true, email: email);
+    } else {
+      if (_currentMobileAccount != null) {
+        return GoogleDriveSessionStatus(
+          isSignedIn: true,
+          email: _currentMobileAccount!.email,
+        );
+      }
+      final isSignedInMarker =
+          await _readStorageValue(_mobileSignedInKey) == 'true';
+      if (!isSignedInMarker) {
+        return const GoogleDriveSessionStatus(isSignedIn: false);
+      }
+      final email = await _readAccountEmail();
+      return GoogleDriveSessionStatus(isSignedIn: true, email: email);
     }
+  }
+
+  Future<bool> hasSession() async {
+    final status = await getSessionStatus();
+    return status.isSignedIn;
   }
 
   Future<void> _launchUrl(String url) async {
@@ -179,7 +229,93 @@ class GoogleDriveService {
     }
   }
 
-  Future<drive.DriveApi?> _getDriveApi() async {
+  Future<void> _fetchAndCacheDesktopEmail(drive.DriveApi api) async {
+    try {
+      final about = await api.about.get($fields: 'user(emailAddress)');
+      final email = about.user?.emailAddress;
+      if (email != null && email.isNotEmpty) {
+        await _saveAccountEmail(email);
+      }
+    } catch (e) {
+      debugPrint('Tidak dapat mengambil email akun Google Drive Desktop: $e');
+    }
+  }
+
+  /// Login eksplisit yang dipicu tombol Sign In dari pengguna.
+  /// Mengembalikan `null` jika pengguna membatalkan proses login.
+  Future<GoogleDriveSessionStatus?> signIn() async {
+    if (_isDesktop) {
+      final api = await _getDriveApi(allowInteractiveAuth: true);
+      if (api == null) return null;
+      if (await _readAccountEmail() == null) {
+        await _fetchAndCacheDesktopEmail(api);
+      }
+      return GoogleDriveSessionStatus(
+        isSignedIn: true,
+        email: await _readAccountEmail(),
+      );
+    } else {
+      await _ensureGoogleSignInInitialized();
+
+      GoogleSignInAccount? account = _currentMobileAccount;
+      if (account == null) {
+        if (!GoogleSignIn.instance.supportsAuthenticate()) {
+          throw Exception('Perangkat ini tidak mendukung Google Sign-In');
+        }
+        try {
+          account = await GoogleSignIn.instance.authenticate(
+            scopeHint: _scopes,
+          );
+        } on GoogleSignInException catch (e) {
+          debugPrint('Google Sign-In Error: $e');
+          if (e.code == GoogleSignInExceptionCode.canceled ||
+              e.code == GoogleSignInExceptionCode.interrupted) {
+            return null;
+          }
+          if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
+            throw Exception(
+              'Konfigurasi Google Sign-In belum lengkap: '
+              'pastikan GOOGLE_SERVER_CLIENT_ID (Web Client ID) sudah diisi.',
+            );
+          }
+          throw Exception(
+            e.description ?? 'Gagal login Google (${e.code.name})',
+          );
+        }
+      }
+
+      final headers = await account.authorizationClient.authorizationHeaders(
+        _scopes,
+        promptIfNecessary: true,
+      );
+      if (headers == null) {
+        await GoogleSignIn.instance.signOut();
+        _currentMobileAccount = null;
+        await _clearStoredSessionMetadata();
+        throw Exception('Izin akses Google Drive tidak diberikan');
+      }
+
+      _currentMobileAccount = account;
+      await _writeStorageValue(_mobileSignedInKey, 'true');
+      await _saveAccountEmail(account.email);
+
+      return GoogleDriveSessionStatus(isSignedIn: true, email: account.email);
+    }
+  }
+
+  /// Memastikan sesi & izin Google Drive aktif sebelum meminta password/aksi data.
+  Future<void> prepareDriveSession() async {
+    final api = await _getDriveApi(allowInteractiveAuth: false);
+    if (api == null) {
+      throw Exception(
+        'Sesi Google Drive belum aktif. Silakan login terlebih dahulu.',
+      );
+    }
+  }
+
+  Future<drive.DriveApi?> _getDriveApi({
+    required bool allowInteractiveAuth,
+  }) async {
     if (_isDesktop) {
       if (_desktopClientId.isEmpty || _desktopClientSecret.isEmpty) {
         throw Exception(
@@ -217,9 +353,15 @@ class GoogleDriveService {
         } catch (e) {
           if (_isInvalidGrantOrAuthError(e)) {
             debugPrint(
-              'Refresh token tersimpan kedaluwarsa atau dicabut, meminta login ulang: $e',
+              'Refresh token tersimpan kedaluwarsa atau dicabut: $e',
             );
             await _deleteDesktopRefreshToken();
+            await _clearStoredSessionMetadata();
+            if (!allowInteractiveAuth) {
+              throw Exception(
+                'Sesi Google Drive telah berakhir. Silakan login ulang.',
+              );
+            }
           } else {
             debugPrint('Gagal memperbarui sesi Google Drive Desktop: $e');
             rethrow;
@@ -227,7 +369,11 @@ class GoogleDriveService {
         }
       }
 
-      // 3. Fallback: Buka browser untuk persetujuan pengguna jika RAM dan Storage kosong/kedaluwarsa
+      if (!allowInteractiveAuth) {
+        return null;
+      }
+
+      // 3. Login interaktif melalui browser (hanya saat dipicu dari signIn())
       AutoRefreshingAuthClient client;
       try {
         client = await clientViaUserConsent(clientId, _scopes, (String url) {
@@ -280,6 +426,12 @@ class GoogleDriveService {
       }
 
       if (account == null) {
+        if (!allowInteractiveAuth) {
+          await _clearStoredSessionMetadata();
+          throw Exception(
+            'Sesi Google Drive telah berakhir. Silakan login ulang.',
+          );
+        }
         if (!GoogleSignIn.instance.supportsAuthenticate()) {
           return null;
         }
@@ -300,13 +452,17 @@ class GoogleDriveService {
       }
 
       _currentMobileAccount = account;
+      await _writeStorageValue(_mobileSignedInKey, 'true');
+      await _saveAccountEmail(account.email);
 
       final headers = await account.authorizationClient.authorizationHeaders(
         _scopes,
         promptIfNecessary: true,
       );
       if (headers == null) {
-        return null;
+        throw Exception(
+          'Izin akses Google Drive belum diberikan. Silakan login ulang.',
+        );
       }
 
       final client = GoogleAuthClient(headers);
@@ -314,23 +470,30 @@ class GoogleDriveService {
     }
   }
 
-  Future<T> _runWithDriveApi<T>(Future<T> Function(drive.DriveApi api) action) async {
+  Future<T> _runWithDriveApi<T>(
+    Future<T> Function(drive.DriveApi api) action,
+  ) async {
     final hadCachedDesktopSession = _isDesktop && _desktopAuthClient != null;
-    final api = await _getDriveApi();
-    if (api == null) throw Exception('Gagal login ke akun Google');
+    final api = await _getDriveApi(allowInteractiveAuth: false);
+    if (api == null) {
+      throw Exception(
+        'Sesi Google Drive belum aktif. Silakan login terlebih dahulu.',
+      );
+    }
 
     try {
       return await action(api);
     } catch (e) {
       // Jika sesi desktop yang ter-cache di RAM ternyata sudah dicabut/kedaluwarsa,
-      // bersihkan token lalu coba autentikasi ulang sekali.
+      // bersihkan sesi agar pengguna bisa login ulang lewat tombol Login.
       if (hadCachedDesktopSession && _isInvalidGrantOrAuthError(e)) {
-        debugPrint('Sesi desktop RAM tidak valid lagi, mengautentikasi ulang: $e');
+        debugPrint('Sesi desktop RAM tidak valid lagi: $e');
         _clearDesktopRamSession();
         await _deleteDesktopRefreshToken();
-        final retryApi = await _getDriveApi();
-        if (retryApi == null) throw Exception('Gagal login ke akun Google');
-        return await action(retryApi);
+        await _clearStoredSessionMetadata();
+        throw Exception(
+          'Sesi Google Drive telah berakhir. Silakan login ulang.',
+        );
       }
       rethrow;
     }
@@ -389,10 +552,12 @@ class GoogleDriveService {
     if (_isDesktop) {
       _clearDesktopRamSession();
       await _deleteDesktopRefreshToken();
+      await _clearStoredSessionMetadata();
     } else {
       await _ensureGoogleSignInInitialized();
       await GoogleSignIn.instance.signOut();
       _currentMobileAccount = null;
+      await _clearStoredSessionMetadata();
     }
   }
 }

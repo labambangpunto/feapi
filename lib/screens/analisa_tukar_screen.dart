@@ -483,8 +483,7 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
                   );
                   if (endDay.isBefore(startDay)) {
                     setStateDialog(
-                      () => errorMessage =
-                          'Tanggal akhir tidak boleh lebih awal dari tanggal mulai',
+                      () => errorMessage = 'Tanggal akhir tidak boleh lebih awal dari tanggal mulai',
                     );
                     return;
                   }
@@ -629,8 +628,6 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
                       color: Colors.indigo,
                       points: dailyPoints,
                       valueOf: (p) => p.sayaMenukar,
-                      emptyMessage:
-                          'Belum ada penukaran oleh Anda pada $scopeLabel.',
                     ),
                     _buildSingleLineChartCard(
                       context,
@@ -640,8 +637,6 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
                       color: Colors.teal,
                       points: dailyPoints,
                       valueOf: (p) => p.orangLain,
-                      emptyMessage:
-                          'Belum ada penukaran oleh orang lain pada $scopeLabel.',
                     ),
 
                     // 3. Riwayat Penukaran
@@ -884,7 +879,6 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
     required Color color,
     required List<_TukarTrendPoint> points,
     required double Function(_TukarTrendPoint) valueOf,
-    required String emptyMessage,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     double maxVal = 0;
@@ -893,13 +887,17 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
       if (v > maxVal) maxVal = v;
     }
 
-    final spots = List<FlSpot>.generate(
-      points.length,
-      (i) => FlSpot(i.toDouble(), valueOf(points[i])),
-    );
+    final spots = points.isEmpty
+        ? const [FlSpot(0, 0), FlSpot(1, 0)]
+        : List<FlSpot>.generate(
+            points.length,
+            (i) => FlSpot(i.toDouble(), valueOf(points[i])),
+          );
     final lastIdx = points.length - 1;
     final showAllBottomLabels = points.length <= 7;
     final step = points.length <= 15 ? 3 : 5;
+    final chartMaxY = maxVal > 0 ? maxVal * 1.2 : 3000.0;
+    final yInterval = chartMaxY / 3;
 
     return Card.filled(
       margin: EdgeInsets.zero,
@@ -958,167 +956,162 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
               ],
             ),
             const SizedBox(height: 16),
-            if (maxVal <= 0 || points.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Text(
-                  emptyMessage,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              )
-            else
-              SizedBox(
-                height: 185,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: LineChart(
-                    LineChartData(
-                      minX: 0,
-                      maxX: lastIdx > 0 ? lastIdx.toDouble() : 1,
-                      minY: 0,
-                      maxY: maxVal * 1.2,
-                      lineTouchData: LineTouchData(
-                        handleBuiltInTouches: true,
-                        touchTooltipData: LineTouchTooltipData(
-                          getTooltipColor: (_) => colorScheme.inverseSurface,
-                          tooltipMargin: 8,
-                          getTooltipItems: (touchedSpots) {
-                            return touchedSpots.map((spot) {
-                              final idx = spot.x.round().clamp(0, lastIdx);
-                              final p = points[idx];
+            SizedBox(
+              height: 185,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: LineChart(
+                  LineChartData(
+                    minX: 0,
+                    maxX: lastIdx > 0 ? lastIdx.toDouble() : 1,
+                    minY: 0,
+                    maxY: chartMaxY,
+                    lineTouchData: LineTouchData(
+                      handleBuiltInTouches: true,
+                      touchTooltipData: LineTouchTooltipData(
+                        getTooltipColor: (_) => colorScheme.inverseSurface,
+                        tooltipMargin: 8,
+                        getTooltipItems: (touchedSpots) {
+                          return touchedSpots.map((spot) {
+                            if (points.isEmpty) {
                               return LineTooltipItem(
-                                '${p.tooltipTitle}\n${spot.y.toIdr()}',
+                                spot.y.toIdr(),
                                 TextStyle(
                                   color: colorScheme.onInverseSurface,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 11.5,
                                 ),
                               );
-                            }).toList();
+                            }
+                            final idx = spot.x.round().clamp(0, lastIdx);
+                            final p = points[idx];
+                            return LineTooltipItem(
+                              '${p.tooltipTitle}\n${spot.y.toIdr()}',
+                              TextStyle(
+                                color: colorScheme.onInverseSurface,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 11.5,
+                              ),
+                            );
+                          }).toList();
+                        },
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          interval: 1,
+                          getTitlesWidget: (val, meta) {
+                            final idx = val.toInt();
+                            if (val != idx.toDouble() ||
+                                idx < 0 ||
+                                idx > lastIdx) {
+                              return const SizedBox.shrink();
+                            }
+                            final shouldShow =
+                                showAllBottomLabels ||
+                                idx == 0 ||
+                                idx == lastIdx ||
+                                ((idx + 1) % step == 0 && (lastIdx - idx) >= 2);
+                            if (!shouldShow) return const SizedBox.shrink();
+                            return SideTitleWidget(
+                              meta: meta,
+                              space: 8,
+                              child: Text(
+                                points[idx].label,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            );
                           },
                         ),
                       ),
-                      titlesData: FlTitlesData(
-                        topTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        rightTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 28,
-                            interval: 1,
-                            getTitlesWidget: (val, meta) {
-                              final idx = val.toInt();
-                              if (val != idx.toDouble() ||
-                                  idx < 0 ||
-                                  idx > lastIdx) {
-                                return const SizedBox.shrink();
-                              }
-                              final shouldShow =
-                                  showAllBottomLabels ||
-                                  idx == 0 ||
-                                  idx == lastIdx ||
-                                  ((idx + 1) % step == 0 &&
-                                      (lastIdx - idx) >= 2);
-                              if (!shouldShow) return const SizedBox.shrink();
-                              return SideTitleWidget(
-                                meta: meta,
-                                space: 8,
-                                child: Text(
-                                  points[idx].label,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 42,
+                          interval: yInterval,
+                          getTitlesWidget: (val, meta) {
+                            if (val == meta.max) {
+                              return const SizedBox.shrink();
+                            }
+                            return SideTitleWidget(
+                              meta: meta,
+                              space: 6,
+                              child: Text(
+                                _formatAxisValue(val),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              );
-                            },
-                          ),
-                        ),
-                        leftTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 42,
-                            interval: (maxVal * 1.2) / 3,
-                            getTitlesWidget: (val, meta) {
-                              if (val == meta.max) {
-                                return const SizedBox.shrink();
-                              }
-                              return SideTitleWidget(
-                                meta: meta,
-                                space: 6,
-                                child: Text(
-                                  _formatAxisValue(val),
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                              ),
+                            );
+                          },
                         ),
                       ),
-                      gridData: FlGridData(
-                        show: true,
-                        drawVerticalLine: false,
-                        horizontalInterval: (maxVal * 1.2) / 3,
-                        getDrawingHorizontalLine: (_) => FlLine(
-                          color: colorScheme.outlineVariant.withValues(
-                            alpha: 0.45,
-                          ),
-                          strokeWidth: 1,
-                        ),
-                      ),
-                      borderData: FlBorderData(
-                        show: true,
-                        border: Border(
-                          bottom: BorderSide(
-                            color: colorScheme.outlineVariant,
-                            width: 1.5,
-                          ),
-                          left: const BorderSide(color: Colors.transparent),
-                          right: const BorderSide(color: Colors.transparent),
-                          top: const BorderSide(color: Colors.transparent),
-                        ),
-                      ),
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: spots,
-                          isCurved: true,
-                          preventCurveOverShooting: true,
-                          color: color,
-                          barWidth: 3,
-                          isStrokeCapRound: true,
-                          dotData: FlDotData(
-                            show: true,
-                            checkToShowDot: (spot, _) =>
-                                spot.y > 0 || points.length <= 7,
-                            getDotPainter: (spot, _, _, _) =>
-                                FlDotCirclePainter(
-                                  radius: 3.5,
-                                  color: color,
-                                  strokeWidth: 1.5,
-                                  strokeColor: colorScheme.surface,
-                                ),
-                          ),
-                          belowBarData: BarAreaData(
-                            show: true,
-                            color: color.withValues(alpha: 0.14),
-                          ),
-                        ),
-                      ],
                     ),
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: yInterval,
+                      getDrawingHorizontalLine: (_) => FlLine(
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.45,
+                        ),
+                        strokeWidth: 1,
+                      ),
+                    ),
+                    borderData: FlBorderData(
+                      show: true,
+                      border: Border(
+                        bottom: BorderSide(
+                          color: colorScheme.outlineVariant,
+                          width: 1.5,
+                        ),
+                        left: const BorderSide(color: Colors.transparent),
+                        right: const BorderSide(color: Colors.transparent),
+                        top: const BorderSide(color: Colors.transparent),
+                      ),
+                    ),
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: spots,
+                        isCurved: true,
+                        preventCurveOverShooting: true,
+                        color: color,
+                        barWidth: 3,
+                        isStrokeCapRound: true,
+                        dotData: FlDotData(
+                          show: true,
+                          checkToShowDot: (spot, _) =>
+                              spot.y > 0 || points.length <= 7,
+                          getDotPainter: (spot, _, _, _) => FlDotCirclePainter(
+                            radius: 3.5,
+                            color: color,
+                            strokeWidth: 1.5,
+                            strokeColor: colorScheme.surface,
+                          ),
+                        ),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          color: color.withValues(alpha: 0.14),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -1205,11 +1198,7 @@ class _AnalisaTukarScreenState extends ConsumerState<AnalisaTukarScreen> {
             color: accent.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: Icon(
-            Icons.currency_exchange_rounded,
-            size: 16,
-            color: accent,
-          ),
+          child: Icon(Icons.currency_exchange_rounded, size: 16, color: accent),
         ),
         const SizedBox(width: 10),
         Expanded(

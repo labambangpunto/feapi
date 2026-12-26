@@ -15,6 +15,7 @@ import '../services/backup_service.dart';
 import '../services/google_drive_service.dart';
 import '../utils/app_typography.dart';
 import '../utils/dialog_controller_scope.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'atur_screen.dart'; // Digunakan untuk memanggil profilProvider
 
 class KelolaDataScreen extends ConsumerStatefulWidget {
@@ -26,6 +27,8 @@ class KelolaDataScreen extends ConsumerStatefulWidget {
 
 class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
   bool _isDriveSignedIn = false;
+  String? _driveEmail;
+  bool _isAuthLoading = false;
 
   @override
   void initState() {
@@ -34,9 +37,264 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
   }
 
   Future<void> _checkDriveSession() async {
-    final signedIn = await GoogleDriveService().hasSession();
+    final status = await GoogleDriveService().getSessionStatus();
     if (mounted) {
-      setState(() => _isDriveSignedIn = signedIn);
+      setState(() {
+        _isDriveSignedIn = status.isSignedIn;
+        _driveEmail = status.email;
+      });
+    }
+  }
+
+  void _showLoadingDialog() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+  }
+
+  void _closeLoadingDialog() {
+    if (mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
+  Future<void> _handleDriveSignIn() async {
+    if (_isAuthLoading) return;
+    setState(() => _isAuthLoading = true);
+
+    try {
+      final status = await GoogleDriveService().signIn();
+      if (!mounted) return;
+      if (status == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Login Google Drive dibatalkan')),
+        );
+      } else {
+        setState(() {
+          _isDriveSignedIn = status.isSignedIn;
+          _driveEmail = status.email;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Berhasil terhubung ke Google Drive')),
+        );
+      }
+    } catch (e) {
+      await _checkDriveSession();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal login Google Drive: $e')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isAuthLoading = false);
+      }
+    }
+  }
+
+  void _handleDriveLogout() {
+    if (!_isDriveSignedIn || _isAuthLoading) return;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Konfirmasi Logout'),
+        content: const Text(
+          'Apakah Anda yakin ingin memutuskan akses dari Google Drive?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              await GoogleDriveService().logout();
+              await _checkDriveSession();
+
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Sesi Google Drive diakhiri')),
+                );
+              }
+            },
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleDriveBackup() async {
+    if (!_isDriveSignedIn || _isAuthLoading) return;
+
+    final driveService = GoogleDriveService();
+
+    // 1. Prasyarat: pastikan sesi Google Drive aktif terlebih dahulu
+    _showLoadingDialog();
+    try {
+      await driveService.prepareDriveSession();
+      await _checkDriveSession();
+    } catch (e) {
+      _closeLoadingDialog();
+      await _checkDriveSession();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Gagal backup: $e')));
+      }
+      return;
+    }
+    _closeLoadingDialog();
+    if (!mounted) return;
+
+    // 2. Baru minta password enkripsi setelah koneksi Drive terverifikasi
+    final password = await _tampilDialogPassword(
+      context,
+      'Buat Password Backup Drive',
+    );
+    if (password == null || !mounted) return;
+
+    // 3. Enkripsi dan unggah ke Google Drive
+    _showLoadingDialog();
+    try {
+      final backupService = BackupService(ref.read(databaseRepositoryProvider));
+      final encryptedData = await backupService.generateEncryptedJson(password);
+      await driveService.backupDatabase(encryptedData);
+      await _checkDriveSession();
+
+      _closeLoadingDialog();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Backup ke Google Drive berhasil')),
+        );
+      }
+    } catch (e) {
+      _closeLoadingDialog();
+      await _checkDriveSession();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Gagal backup: $e')));
+      }
+    }
+  }
+
+  void _invalidateAllDataProviders() {
+    ref.invalidate(akunControllerProvider);
+    ref.invalidate(labelControllerProvider);
+    ref.invalidate(transaksiControllerProvider);
+    ref.invalidate(utangPiutangControllerProvider);
+    ref.invalidate(pinjamBarangControllerProvider);
+    ref.invalidate(titipBarangControllerProvider);
+    ref.invalidate(tukarUangControllerProvider);
+    ref.invalidate(profilProvider);
+  }
+
+  Future<void> _handleDriveRestore() async {
+    if (!_isDriveSignedIn || _isAuthLoading) return;
+
+    final driveService = GoogleDriveService();
+
+    // 1. Prasyarat: pastikan sesi aktif & unduh file backup dari Drive lebih dulu
+    _showLoadingDialog();
+    final String encryptedData;
+    try {
+      encryptedData = await driveService.restoreDatabase();
+      await _checkDriveSession();
+    } catch (e) {
+      _closeLoadingDialog();
+      await _checkDriveSession();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Gagal restore: $e')));
+      }
+      return;
+    }
+    _closeLoadingDialog();
+    if (!mounted) return;
+
+    // 2. Baru minta password dekripsi setelah file backup benar-benar ditemukan & diunduh
+    final password = await _tampilDialogPassword(
+      context,
+      'Masukkan Password Restore Drive',
+    );
+    if (password == null || !mounted) return;
+
+    // 3. Dekripsi dan pulihkan database lokal
+    _showLoadingDialog();
+    try {
+      final backupService = BackupService(ref.read(databaseRepositoryProvider));
+      await backupService.restoreFromEncryptedString(encryptedData, password);
+      _invalidateAllDataProviders();
+
+      _closeLoadingDialog();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Restore dari Google Drive berhasil')),
+        );
+      }
+    } catch (e) {
+      _closeLoadingDialog();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal restore: Password salah atau file korup'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleLocalRestore() async {
+    final backupService = BackupService(ref.read(databaseRepositoryProvider));
+
+    // 1. Prasyarat: pilih dan validasi format file backup lokal terlebih dahulu
+    final String? encryptedData;
+    try {
+      encryptedData = await backupService.bacaFileBackupLokal();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal membaca file: Format berkas tidak valid'),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (encryptedData == null || !mounted) return;
+
+    // 2. Baru minta password dekripsi setelah file berhasil dipilih
+    final password = await _tampilDialogPassword(
+      context,
+      'Masukkan Password restore lokal',
+    );
+    if (password == null || !mounted) return;
+
+    // 3. Dekripsi dan pulihkan database lokal
+    _showLoadingDialog();
+    try {
+      await backupService.restoreFromEncryptedString(encryptedData, password);
+      _invalidateAllDataProviders();
+
+      _closeLoadingDialog();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Data berhasil dipulihkan.')),
+        );
+      }
+    } catch (e) {
+      _closeLoadingDialog();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal memulihkan: Password salah atau file korup'),
+          ),
+        );
+      }
     }
   }
 
@@ -121,7 +379,9 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
     required Widget leading,
     required String title,
     String? subtitle,
-    required VoidCallback onTap,
+    Widget? trailing,
+    bool enabled = true,
+    VoidCallback? onTap,
   }) {
     return Card.filled(
       margin: EdgeInsets.zero,
@@ -129,10 +389,12 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
+        enabled: enabled,
         leading: leading,
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: subtitle != null ? Text(subtitle) : null,
-        onTap: onTap,
+        trailing: trailing,
+        onTap: enabled ? onTap : null,
       ),
     );
   }
@@ -140,6 +402,8 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final canUseDriveActions = _isDriveSignedIn && !_isAuthLoading;
+    final driveEmail = _driveEmail;
 
     // 1. KELOMPOKKAN MENU CLOUD
     final cloudSection = _buildSectionCard(
@@ -156,9 +420,27 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
               fontVariations: AppTypography.headingFontVariations,
             ),
           ),
-          if (!_isDriveSignedIn)
+          if (_isAuthLoading)
             const Text(
-              'Tidak ada sesi aktif',
+              'Menghubungkan...',
+              style: TextStyle(
+                color: Colors.blue,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            )
+          else if (_isDriveSignedIn)
+            Text(
+              'Terhubung',
+              style: TextStyle(
+                color: Colors.green.shade700,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            )
+          else
+            const Text(
+              'Belum login',
               style: TextStyle(
                 color: Colors.red,
                 fontSize: 12,
@@ -168,162 +450,60 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
         ],
       ),
       items: [
+        if (!_isDriveSignedIn)
+          _buildActionItem(
+            colorScheme: colorScheme,
+            leading: const Icon(Icons.login, color: Colors.blue),
+            title: 'Login Google Drive',
+            subtitle: _isAuthLoading
+                ? 'Menunggu proses login...'
+                : 'Hubungkan akun untuk backup & restore cloud',
+            trailing: _isAuthLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
+            enabled: !_isAuthLoading,
+            onTap: _handleDriveSignIn,
+          )
+        else
+          _buildActionItem(
+            colorScheme: colorScheme,
+            leading: const Icon(Icons.logout, color: Colors.red),
+            title: 'Logout Google Drive',
+            subtitle: driveEmail != null && driveEmail.isNotEmpty
+                ? 'Terhubung: $driveEmail'
+                : 'Akun Google Drive terhubung',
+            enabled: !_isAuthLoading,
+            onTap: _handleDriveLogout,
+          ),
         _buildActionItem(
           colorScheme: colorScheme,
-          leading: const Icon(Icons.cloud_upload, color: Colors.blue),
+          leading: Icon(
+            Icons.cloud_upload,
+            color: canUseDriveActions ? Colors.blue : colorScheme.outline,
+          ),
           title: 'Backup ke Google Drive',
-          subtitle: 'Timpa data terenkripsi di cloud',
-          onTap: () async {
-            final password = await _tampilDialogPassword(
-              context,
-              'Buat Password Backup Drive',
-            );
-            if (password == null) return;
-            if (!context.mounted) return;
-
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (_) => const Center(child: CircularProgressIndicator()),
-            );
-
-            try {
-              final backupService = BackupService(
-                ref.read(databaseRepositoryProvider),
-              );
-              final driveService = GoogleDriveService();
-
-              final encryptedData = await backupService.generateEncryptedJson(
-                password,
-              );
-              await driveService.backupDatabase(encryptedData);
-
-              await _checkDriveSession();
-
-              if (context.mounted) {
-                Navigator.pop(context); // Tutup loading
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Backup ke Google Drive berhasil'),
-                  ),
-                );
-              }
-            } catch (e) {
-              await _checkDriveSession();
-              if (context.mounted) {
-                Navigator.pop(context); // Tutup loading
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text('Gagal backup: $e')));
-              }
-            }
-          },
+          subtitle: _isDriveSignedIn
+              ? 'Timpa data terenkripsi di cloud'
+              : 'Login Google Drive terlebih dahulu',
+          enabled: canUseDriveActions,
+          onTap: _handleDriveBackup,
         ),
         _buildActionItem(
           colorScheme: colorScheme,
-          leading: const Icon(Icons.cloud_download, color: Colors.blue),
+          leading: Icon(
+            Icons.cloud_download,
+            color: canUseDriveActions ? Colors.blue : colorScheme.outline,
+          ),
           title: 'Restore dari Google Drive',
-          subtitle: 'Timpa data lokal dengan data cloud',
-          onTap: () async {
-            final password = await _tampilDialogPassword(
-              context,
-              'Masukkan Password Restore Drive',
-            );
-            if (password == null) return;
-            if (!context.mounted) return;
-
-            showDialog(
-              context: context,
-              barrierDismissible: false,
-              builder: (_) => const Center(child: CircularProgressIndicator()),
-            );
-
-            try {
-              final backupService = BackupService(
-                ref.read(databaseRepositoryProvider),
-              );
-              final driveService = GoogleDriveService();
-
-              final encryptedData = await driveService.restoreDatabase();
-              await backupService.restoreFromEncryptedString(
-                encryptedData,
-                password,
-              );
-
-              ref.invalidate(akunControllerProvider);
-              ref.invalidate(labelControllerProvider);
-              ref.invalidate(transaksiControllerProvider);
-              ref.invalidate(utangPiutangControllerProvider);
-              ref.invalidate(pinjamBarangControllerProvider);
-              ref.invalidate(titipBarangControllerProvider);
-              ref.invalidate(tukarUangControllerProvider);
-              ref.invalidate(profilProvider);
-
-              await _checkDriveSession();
-
-              if (context.mounted) {
-                Navigator.pop(context); // Tutup loading
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Restore dari Google Drive berhasil'),
-                  ),
-                );
-              }
-            } catch (e) {
-              await _checkDriveSession();
-              if (context.mounted) {
-                Navigator.pop(context); // Tutup loading
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text('Gagal restore: $e')));
-              }
-            }
-          },
-        ),
-        _buildActionItem(
-          colorScheme: colorScheme,
-          leading: const Icon(Icons.logout, color: Colors.grey),
-          title: 'Logout Google Drive',
-          onTap: () async {
-            if (!_isDriveSignedIn) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Tidak ada sesi untuk logout')),
-              );
-              return;
-            }
-
-            showDialog<void>(
-              context: context,
-              builder: (dialogContext) => AlertDialog(
-                title: const Text('Konfirmasi Logout'),
-                content: const Text(
-                  'Apakah Anda yakin ingin memutuskan akses dari Google Drive?',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Batal'),
-                  ),
-                  FilledButton(
-                    onPressed: () async {
-                      Navigator.pop(dialogContext); // Tutup dialog
-                      await GoogleDriveService().logout();
-                      await _checkDriveSession();
-
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Sesi Google Drive diakhiri'),
-                          ),
-                        );
-                      }
-                    },
-                    child: const Text('Logout'),
-                  ),
-                ],
-              ),
-            );
-          },
+          subtitle: _isDriveSignedIn
+              ? 'Timpa data lokal dengan data cloud'
+              : 'Login Google Drive terlebih dahulu',
+          enabled: canUseDriveActions,
+          onTap: _handleDriveRestore,
         ),
       ],
     );
@@ -398,45 +578,7 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
           leading: const Icon(Icons.settings_backup_restore),
           title: 'Restore Lokal',
           subtitle: 'Cari berkas .enc',
-          onTap: () async {
-            final password = await _tampilDialogPassword(
-              context,
-              'Masukkan Password restore lokal',
-            );
-            if (password != null) {
-              try {
-                final backupService = BackupService(
-                  ref.read(databaseRepositoryProvider),
-                );
-                await backupService.restoreJsonLokal(password);
-
-                ref.invalidate(akunControllerProvider);
-                ref.invalidate(labelControllerProvider);
-                ref.invalidate(transaksiControllerProvider);
-                ref.invalidate(utangPiutangControllerProvider);
-                ref.invalidate(pinjamBarangControllerProvider);
-                ref.invalidate(titipBarangControllerProvider);
-                ref.invalidate(tukarUangControllerProvider);
-                ref.invalidate(profilProvider);
-
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Data berhasil dipulihkan.')),
-                  );
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Gagal memulihkan: Password salah atau file korup',
-                      ),
-                    ),
-                  );
-                }
-              }
-            }
-          },
+          onTap: _handleLocalRestore,
         ),
       ],
     );
@@ -498,66 +640,88 @@ class _KelolaDataScreenState extends ConsumerState<KelolaDataScreen> {
 
     // 4. SUSUN GRID RESPONSIF
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Kelola Data',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.appBarHeadingStyle,
-        ),
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, outerConstraints) {
-            final contentWidth = outerConstraints.maxWidth < 320
-                ? 320.0
-                : outerConstraints.maxWidth;
-            return Center(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: contentWidth,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isDesktop = constraints.maxWidth > 700;
+      body: LayoutBuilder(
+        builder: (context, outerConstraints) {
+          final mediaPadding = MediaQuery.paddingOf(context);
+          final availableWidth =
+              (outerConstraints.maxWidth - mediaPadding.horizontal).clamp(
+                0.0,
+                double.infinity,
+              );
+          final contentWidth = availableWidth < 320 ? 320.0 : availableWidth;
+          final isDesktopLayout = contentWidth > 700;
+          final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+            context,
+            viewportHeight: outerConstraints.maxHeight,
+            mediaPadding: mediaPadding,
+          );
 
-                      if (isDesktop) {
-                        // Tampilan Grid 2 Kolom rata atas (topCenter) dengan batas lebar maksimal
-                        return Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1200),
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: cloudSection),
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [localSection, csvSection],
-                                    ),
+          return CustomScrollView(
+            physics: CollapsingSliverAppBar.physicsFor(context),
+            slivers: [
+              const CollapsingSliverAppBar(title: 'Kelola Data'),
+              SliverSafeArea(
+                top: false,
+                sliver: SliverToBoxAdapter(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: contentWidth,
+                        maxWidth: contentWidth,
+                        minHeight: minBodyHeight,
+                      ),
+                      child: isDesktopLayout
+                          // Tampilan Grid 2 Kolom rata atas (topCenter) dengan batas lebar maksimal
+                          ? Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1200,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    8,
+                                    0,
+                                    8,
+                                    16,
                                   ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(child: cloudSection),
+                                      Expanded(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [localSection, csvSection],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            )
+                          // Tampilan 1 Kolom untuk Layar Sempit (Ponsel/Android)
+                          : Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  cloudSection,
+                                  localSection,
+                                  csvSection,
                                 ],
                               ),
                             ),
-                          ),
-                        );
-                      } else {
-                        // Tampilan 1 Kolom untuk Layar Sempit (Ponsel/Android)
-                        return ListView(
-                          padding: const EdgeInsets.fromLTRB(0, 0, 0, 16),
-                          children: [cloudSection, localSection, csvSection],
-                        );
-                      }
-                    },
+                    ),
                   ),
                 ),
               ),
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }

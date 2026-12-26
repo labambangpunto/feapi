@@ -515,8 +515,7 @@ class _AnalisaTransaksiScreenState
                   );
                   if (endDay.isBefore(startDay)) {
                     setStateDialog(
-                      () => errorMessage =
-                          'Tanggal akhir tidak boleh lebih awal dari tanggal mulai',
+                      () => errorMessage = 'Tanggal akhir tidak boleh lebih awal dari tanggal mulai',
                     );
                     return;
                   }
@@ -680,8 +679,6 @@ class _AnalisaTransaksiScreenState
                       color: Colors.green,
                       buckets: dailyBuckets,
                       valueOf: (b) => b.pemasukan,
-                      emptyMessage:
-                          'Belum ada pemasukan pada ${scopeLabel.toLowerCase()}.',
                     ),
                     _buildSingleLineChartCard(
                       context,
@@ -691,8 +688,6 @@ class _AnalisaTransaksiScreenState
                       color: Colors.red,
                       buckets: dailyBuckets,
                       valueOf: (b) => b.pengeluaran,
-                      emptyMessage:
-                          'Belum ada pengeluaran pada ${scopeLabel.toLowerCase()}.',
                     ),
                     _buildSingleLineChartCard(
                       context,
@@ -702,8 +697,6 @@ class _AnalisaTransaksiScreenState
                       color: Colors.blue,
                       buckets: dailyBuckets,
                       valueOf: (b) => b.transfer,
-                      emptyMessage:
-                          'Belum ada transfer antarakun pada ${scopeLabel.toLowerCase()}.',
                     ),
 
                     // 4. Analisa Lengkap Semua Akun
@@ -958,7 +951,9 @@ class _AnalisaTransaksiScreenState
                 Expanded(
                   child: _buildMetricBox(
                     context,
-                    label: isSurplus ? 'Selisih (Surplus)' : 'Selisih (Defisit)',
+                    label: isSurplus
+                        ? 'Selisih (Surplus)'
+                        : 'Selisih (Defisit)',
                     value:
                         '${isSurplus ? '+' : '-'}${summary.selisihArusKas.abs().toIdr()}',
                     color: isSurplus ? Colors.green : Colors.red,
@@ -1196,7 +1191,6 @@ class _AnalisaTransaksiScreenState
     required Color color,
     required List<CashflowChartBucket> buckets,
     required double Function(CashflowChartBucket) valueOf,
-    required String emptyMessage,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
 
@@ -1206,14 +1200,18 @@ class _AnalisaTransaksiScreenState
       if (v > maxY) maxY = v;
     }
 
-    final spots = List<FlSpot>.generate(
-      buckets.length,
-      (i) => FlSpot(i.toDouble(), valueOf(buckets[i])),
-    );
+    final spots = buckets.isEmpty
+        ? const [FlSpot(0, 0), FlSpot(1, 0)]
+        : List<FlSpot>.generate(
+            buckets.length,
+            (i) => FlSpot(i.toDouble(), valueOf(buckets[i])),
+          );
 
     final showAllBottomLabels = buckets.length <= 7;
     final lastIdx = buckets.length - 1;
     final step = buckets.length <= 15 ? 3 : 5;
+    final chartMaxY = maxY > 0 ? maxY * 1.2 : 3000.0;
+    final yInterval = chartMaxY / 3;
 
     return Card.filled(
       margin: EdgeInsets.zero,
@@ -1272,161 +1270,157 @@ class _AnalisaTransaksiScreenState
               ],
             ),
             const SizedBox(height: 16),
-            if (maxY == 0 || buckets.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: Text(
-                  emptyMessage,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              )
-            else
-              SizedBox(
-                height: 185,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: LineChart(
-                    LineChartData(
-                      minX: 0,
-                      maxX: lastIdx > 0 ? lastIdx.toDouble() : 1,
-                      minY: 0,
-                      maxY: maxY * 1.2,
-                      lineTouchData: LineTouchData(
-                        handleBuiltInTouches: true,
-                        touchTooltipData: LineTouchTooltipData(
-                          getTooltipColor: (_) => colorScheme.inverseSurface,
-                          tooltipMargin: 8,
-                          getTooltipItems: (touchedSpots) {
-                            return touchedSpots.map((spot) {
-                              final idx = spot.x.round().clamp(0, lastIdx);
-                              final b = buckets[idx];
+            SizedBox(
+              height: 185,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: LineChart(
+                  LineChartData(
+                    minX: 0,
+                    maxX: lastIdx > 0 ? lastIdx.toDouble() : 1,
+                    minY: 0,
+                    maxY: chartMaxY,
+                    lineTouchData: LineTouchData(
+                      handleBuiltInTouches: true,
+                      touchTooltipData: LineTouchTooltipData(
+                        getTooltipColor: (_) => colorScheme.inverseSurface,
+                        tooltipMargin: 8,
+                        getTooltipItems: (touchedSpots) {
+                          return touchedSpots.map((spot) {
+                            if (buckets.isEmpty) {
                               return LineTooltipItem(
-                                '${b.tooltipTitle}\n${spot.y.toIdr()}',
+                                spot.y.toIdr(),
                                 TextStyle(
                                   color: colorScheme.onInverseSurface,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 11.5,
                                 ),
                               );
-                            }).toList();
+                            }
+                            final idx = spot.x.round().clamp(0, lastIdx);
+                            final b = buckets[idx];
+                            return LineTooltipItem(
+                              '${b.tooltipTitle}\n${spot.y.toIdr()}',
+                              TextStyle(
+                                color: colorScheme.onInverseSurface,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 11.5,
+                              ),
+                            );
+                          }).toList();
+                        },
+                      ),
+                    ),
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: yInterval,
+                      getDrawingHorizontalLine: (_) => FlLine(
+                        color: Colors.grey.withValues(alpha: 0.2),
+                        strokeWidth: 1,
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      rightTitles: const AxisTitles(
+                        sideTitles: SideTitles(showTitles: false),
+                      ),
+                      bottomTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 28,
+                          interval: 1,
+                          getTitlesWidget: (val, meta) {
+                            final idx = val.toInt();
+                            if (val != idx.toDouble() ||
+                                idx < 0 ||
+                                idx > lastIdx) {
+                              return const SizedBox.shrink();
+                            }
+                            final shouldShow =
+                                showAllBottomLabels ||
+                                idx == 0 ||
+                                idx == lastIdx ||
+                                ((idx + 1) % step == 0 && (lastIdx - idx) >= 2);
+                            if (!shouldShow) return const SizedBox.shrink();
+                            return SideTitleWidget(
+                              meta: meta,
+                              space: 8,
+                              child: Text(
+                                buckets[idx].label,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            );
                           },
                         ),
                       ),
-                      gridData: FlGridData(
-                        show: true,
-                        drawVerticalLine: false,
-                        horizontalInterval: (maxY * 1.2) / 3,
-                        getDrawingHorizontalLine: (_) => FlLine(
-                          color: Colors.grey.withValues(alpha: 0.2),
-                          strokeWidth: 1,
-                        ),
-                      ),
-                      titlesData: FlTitlesData(
-                        topTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        rightTitles: const AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 28,
-                            interval: 1,
-                            getTitlesWidget: (val, meta) {
-                              final idx = val.toInt();
-                              if (val != idx.toDouble() ||
-                                  idx < 0 ||
-                                  idx > lastIdx) {
-                                return const SizedBox.shrink();
-                              }
-                              final shouldShow =
-                                  showAllBottomLabels ||
-                                  idx == 0 ||
-                                  idx == lastIdx ||
-                                  ((idx + 1) % step == 0 &&
-                                      (lastIdx - idx) >= 2);
-                              if (!shouldShow) return const SizedBox.shrink();
-                              return SideTitleWidget(
-                                meta: meta,
-                                space: 8,
-                                child: Text(
-                                  buckets[idx].label,
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 40,
+                          interval: yInterval,
+                          getTitlesWidget: (val, meta) {
+                            if (val == meta.max) {
+                              return const SizedBox.shrink();
+                            }
+                            return SideTitleWidget(
+                              meta: meta,
+                              space: 6,
+                              child: Text(
+                                _formatAxisValue(val),
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              );
-                            },
-                          ),
-                        ),
-                        leftTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 40,
-                            interval: (maxY * 1.2) / 3,
-                            getTitlesWidget: (val, meta) {
-                              if (val == meta.max) {
-                                return const SizedBox.shrink();
-                              }
-                              return SideTitleWidget(
-                                meta: meta,
-                                space: 6,
-                                child: Text(
-                                  _formatAxisValue(val),
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                              ),
+                            );
+                          },
                         ),
                       ),
-                      borderData: FlBorderData(
-                        show: true,
-                        border: Border(
-                          bottom: BorderSide(
-                            color: colorScheme.outlineVariant,
-                            width: 1.5,
-                          ),
-                          left: const BorderSide(color: Colors.transparent),
-                          right: const BorderSide(color: Colors.transparent),
-                          top: const BorderSide(color: Colors.transparent),
-                        ),
-                      ),
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: spots,
-                          isCurved: true,
-                          preventCurveOverShooting: true,
-                          color: color,
-                          barWidth: 3.5,
-                          isStrokeCapRound: true,
-                          dotData: FlDotData(show: spots.length <= 1),
-                          belowBarData: BarAreaData(
-                            show: true,
-                            gradient: LinearGradient(
-                              colors: [
-                                color.withValues(alpha: 0.22),
-                                color.withValues(alpha: 0.0),
-                              ],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
+                    borderData: FlBorderData(
+                      show: true,
+                      border: Border(
+                        bottom: BorderSide(
+                          color: colorScheme.outlineVariant,
+                          width: 1.5,
+                        ),
+                        left: const BorderSide(color: Colors.transparent),
+                        right: const BorderSide(color: Colors.transparent),
+                        top: const BorderSide(color: Colors.transparent),
+                      ),
+                    ),
+                    lineBarsData: [
+                      LineChartBarData(
+                        spots: spots,
+                        isCurved: true,
+                        preventCurveOverShooting: true,
+                        color: color,
+                        barWidth: 3.5,
+                        isStrokeCapRound: true,
+                        dotData: FlDotData(show: spots.length <= 1),
+                        belowBarData: BarAreaData(
+                          show: true,
+                          gradient: LinearGradient(
+                            colors: [
+                              color.withValues(alpha: 0.22),
+                              color.withValues(alpha: 0.0),
+                            ],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -1441,9 +1435,7 @@ class _AnalisaTransaksiScreenState
     final colorScheme = Theme.of(context).colorScheme;
     final maxTotal = items.isEmpty
         ? 0.0
-        : items
-              .map((e) => e.totalPerputaran)
-              .reduce((a, b) => a > b ? a : b);
+        : items.map((e) => e.totalPerputaran).reduce((a, b) => a > b ? a : b);
 
     return Card.filled(
       margin: EdgeInsets.zero,
@@ -1507,11 +1499,7 @@ class _AnalisaTransaksiScreenState
               _buildResponsiveBoxGrid(
                 boxes: [
                   for (final item in items)
-                    _buildAkunItem(
-                      context,
-                      item: item,
-                      maxTotal: maxTotal,
-                    ),
+                    _buildAkunItem(context, item: item, maxTotal: maxTotal),
                 ],
               ),
           ],
@@ -1540,11 +1528,7 @@ class _AnalisaTransaksiScreenState
           Colors.blue,
         ),
       if (item.transferMasuk > 0)
-        _AnalisaBoxMetric(
-          'Trf Masuk',
-          item.transferMasuk.toIdr(),
-          Colors.blue,
-        ),
+        _AnalisaBoxMetric('Trf Masuk', item.transferMasuk.toIdr(), Colors.blue),
     ];
 
     return _buildSummaryBoxCard(
@@ -1569,9 +1553,7 @@ class _AnalisaTransaksiScreenState
     final colorScheme = Theme.of(context).colorScheme;
     final maxTotal = items.isEmpty
         ? 0.0
-        : items
-              .map((e) => e.totalPerputaran)
-              .reduce((a, b) => a > b ? a : b);
+        : items.map((e) => e.totalPerputaran).reduce((a, b) => a > b ? a : b);
 
     return Card.filled(
       margin: EdgeInsets.zero,

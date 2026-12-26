@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'atur_screen.dart';
 import 'titip_screen.dart';
 import 'tukar_uang_screen.dart';
@@ -10,56 +11,83 @@ class LainnyaScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Lainnya',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _buildMenuCard(
-              context: context,
-              icon: Icons.inventory_2_outlined,
-              accentColor: Colors.deepPurple,
-              title: 'Titip Barang',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const TitipScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            _buildMenuCard(
-              context: context,
-              icon: Icons.currency_exchange_rounded,
-              accentColor: Colors.indigo,
-              title: 'Tukar Uang',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const TukarUangScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            _buildMenuCard(
-              context: context,
-              icon: Icons.settings_rounded,
-              accentColor: Colors.blueGrey,
-              title: 'Pengaturan',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AturScreen()),
-                );
-              },
-            ),
-          ],
-        ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final mediaPadding = MediaQuery.paddingOf(context);
+          final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+            context,
+            viewportHeight: constraints.maxHeight,
+            mediaPadding: mediaPadding,
+          );
+
+          return CustomScrollView(
+            physics: CollapsingSliverAppBar.physicsFor(context),
+            slivers: [
+              const CollapsingSliverAppBar(title: 'Lainnya'),
+              SliverSafeArea(
+                top: false,
+                sliver: SliverToBoxAdapter(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minBodyHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildMenuCard(
+                            context: context,
+                            icon: Icons.inventory_2_outlined,
+                            accentColor: Colors.deepPurple,
+                            title: 'Titip Barang',
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const TitipScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          _buildMenuCard(
+                            context: context,
+                            icon: Icons.currency_exchange_rounded,
+                            accentColor: Colors.indigo,
+                            title: 'Tukar Uang',
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const TukarUangScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          _buildMenuCard(
+                            context: context,
+                            icon: Icons.settings_rounded,
+                            accentColor: Colors.blueGrey,
+                            title: 'Pengaturan',
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const AturScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

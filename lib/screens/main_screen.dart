@@ -27,6 +27,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
   int _selectedIndex = 0;
   int _previousIndex = 0;
   bool _isNavBarVisible = true;
+  bool _isNarrowRailExpanded = false;
   Duration? _sampleStartTime;
   double _sampleDelta = 0;
   bool? _sampleFromDrag;
@@ -330,14 +331,20 @@ class _MainScreenState extends ConsumerState<MainScreen>
   @override
   Widget build(BuildContext context) {
     final platform = Theme.of(context).platform;
+    final isDesktopPlatform =
+        !kIsWeb &&
+        (platform == TargetPlatform.windows ||
+            platform == TargetPlatform.macOS ||
+            platform == TargetPlatform.linux);
     final enableAutoHideNavBar =
         !kIsWeb &&
         (platform == TargetPlatform.android || platform == TargetPlatform.iOS);
 
     final profil = ref.watch(profilProvider).value;
     final profilNama = (profil?['nama'] as String?)?.trim();
-    final displayProfilNama =
-        (profilNama != null && profilNama.isNotEmpty) ? profilNama : 'Pengguna';
+    final displayProfilNama = (profilNama != null && profilNama.isNotEmpty)
+        ? profilNama
+        : 'Pengguna';
     final profilFotoBytes = _resolveProfileBytes(
       profil?['fotoBase64'] as String?,
     );
@@ -345,11 +352,107 @@ class _MainScreenState extends ConsumerState<MainScreen>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth >= 600) {
-          // Tata letak Desktop menggunakan NavigationRail
+        final useNavigationRail =
+            isDesktopPlatform || constraints.maxWidth >= 600;
+        final isWideDesktop =
+            isDesktopPlatform && constraints.maxWidth >= 1024;
+        final isNarrowDesktop = isDesktopPlatform && constraints.maxWidth < 600;
+        final isNarrowOverlayOpen = isNarrowDesktop && _isNarrowRailExpanded;
+        final isRailExtended = isWideDesktop || isNarrowOverlayOpen;
+
+        if (useNavigationRail) {
+          // Tata letak Desktop (Expand >= 1024 > Normal 600–1023 > Toggle Expand < 600)
+          // atau Tablet/Layar Lebar (>= 600)
           final desktopIndex = _selectedIndex < _desktopPages.length
               ? _selectedIndex
               : 0;
+          final pageWidget = _buildSlidePage(
+            page: _desktopPages.elementAt(desktopIndex),
+            targetKey: ValueKey('desktop_$desktopIndex'),
+            direction: desktopIndex >= _previousIndex ? 1.0 : -1.0,
+            isHorizontal: false,
+          );
+          final railWidget = SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(
+                child: NavigationRail(
+                  selectedIndex: desktopIndex,
+                  extended: isRailExtended,
+                  minWidth: isNarrowDesktop ? 56 : null,
+                  minExtendedWidth: 200,
+                  labelType: (isWideDesktop || isNarrowDesktop)
+                      ? NavigationRailLabelType.none
+                      : NavigationRailLabelType.selected,
+                  leading: isNarrowDesktop
+                      ? IconButton(
+                          tooltip: isNarrowOverlayOpen
+                              ? 'Ciutkan menu'
+                              : 'Perluas menu',
+                          icon: Icon(
+                            isNarrowOverlayOpen
+                                ? Icons.menu_open_rounded
+                                : Icons.menu_rounded,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _isNarrowRailExpanded = !_isNarrowRailExpanded;
+                            });
+                          },
+                        )
+                      : null,
+                  onDestinationSelected: (index) {
+                    if (_isNarrowRailExpanded) {
+                      setState(() => _isNarrowRailExpanded = false);
+                    }
+                    _onItemTapped(index);
+                  },
+                  destinations: [
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.home),
+                      label: Text('Home'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.list_alt),
+                      label: Text('Transaksi'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.account_balance_wallet),
+                      label: Text('Utang'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.handshake_outlined),
+                      label: Text('Pinjam'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.inventory_2_outlined),
+                      label: Text('Titip'),
+                    ),
+                    const NavigationRailDestination(
+                      icon: Icon(Icons.currency_exchange_rounded),
+                      label: Text('Tukar'),
+                    ),
+                    NavigationRailDestination(
+                      icon: _buildProfileSettingsAvatar(
+                        colorScheme: colorScheme,
+                        fotoBytes: profilFotoBytes,
+                        isSelected: false,
+                        nama: displayProfilNama,
+                      ),
+                      selectedIcon: _buildProfileSettingsAvatar(
+                        colorScheme: colorScheme,
+                        fotoBytes: profilFotoBytes,
+                        isSelected: true,
+                        nama: displayProfilNama,
+                      ),
+                      label: const Text('Atur'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
           return PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, result) {
@@ -357,76 +460,49 @@ class _MainScreenState extends ConsumerState<MainScreen>
               _handleBackPress(isAtHome: desktopIndex == 0);
             },
             child: Scaffold(
-            body: SafeArea(
-              child: Row(
-                children: [
-                  SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                      ),
-                      child: IntrinsicHeight(
-                        child: NavigationRail(
-                          selectedIndex: desktopIndex,
-                          onDestinationSelected: _onItemTapped,
-                          labelType: NavigationRailLabelType.selected,
-                          destinations: [
-                            const NavigationRailDestination(
-                              icon: Icon(Icons.home),
-                              label: Text('Home'),
-                            ),
-                            const NavigationRailDestination(
-                              icon: Icon(Icons.list_alt),
-                              label: Text('Transaksi'),
-                            ),
-                            const NavigationRailDestination(
-                              icon: Icon(Icons.account_balance_wallet),
-                              label: Text('Utang'),
-                            ),
-                            const NavigationRailDestination(
-                              icon: Icon(Icons.handshake_outlined),
-                              label: Text('Pinjam'),
-                            ),
-                            const NavigationRailDestination(
-                              icon: Icon(Icons.inventory_2_outlined),
-                              label: Text('Titip'),
-                            ),
-                            const NavigationRailDestination(
-                              icon: Icon(Icons.currency_exchange_rounded),
-                              label: Text('Tukar'),
-                            ),
-                            NavigationRailDestination(
-                              icon: _buildProfileSettingsAvatar(
-                                colorScheme: colorScheme,
-                                fotoBytes: profilFotoBytes,
-                                isSelected: false,
-                                nama: displayProfilNama,
+              body: SafeArea(
+                child: isNarrowDesktop
+                    ? Stack(
+                        children: [
+                          Row(
+                            children: [
+                              const SizedBox(width: 56),
+                              const VerticalDivider(thickness: 1, width: 1),
+                              Expanded(child: pageWidget),
+                            ],
+                          ),
+                          if (isNarrowOverlayOpen)
+                            Positioned.fill(
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  setState(() => _isNarrowRailExpanded = false);
+                                },
+                                child: ColoredBox(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                ),
                               ),
-                              selectedIcon: _buildProfileSettingsAvatar(
-                                colorScheme: colorScheme,
-                                fotoBytes: profilFotoBytes,
-                                isSelected: true,
-                                nama: displayProfilNama,
-                              ),
-                              label: const Text('Atur'),
                             ),
-                          ],
-                        ),
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            left: 0,
+                            child: Material(
+                              elevation: isNarrowOverlayOpen ? 6 : 0,
+                              color: colorScheme.surface,
+                              child: railWidget,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          railWidget,
+                          const VerticalDivider(thickness: 1, width: 1),
+                          Expanded(child: pageWidget),
+                        ],
                       ),
-                    ),
-                  ),
-                  const VerticalDivider(thickness: 1, width: 1),
-                  Expanded(
-                    child: _buildSlidePage(
-                      page: _desktopPages.elementAt(desktopIndex),
-                      targetKey: ValueKey('desktop_$desktopIndex'),
-                      direction: desktopIndex >= _previousIndex ? 1.0 : -1.0,
-                      isHorizontal: false,
-                    ),
-                  ),
-                ],
               ),
-            ),
             ),
           );
         } else {
@@ -435,8 +511,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
           final prevMobileIndex = _resolveMobileIndex(_previousIndex);
           final outerMediaQuery = MediaQuery.of(context);
           final navBar = NavigationBar(
-            height: 64,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             destinations: const [
               NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
               NavigationDestination(

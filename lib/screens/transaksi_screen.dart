@@ -8,10 +8,10 @@ import '../controllers/label_controller.dart';
 import '../models/transaksi_model.dart';
 import '../models/akun_model.dart';
 import '../models/label_model.dart';
-import '../utils/app_typography.dart';
 import '../utils/currency_format.dart';
 import '../utils/dialog_controller_scope.dart';
 import '../utils/monthly_freeze_guard.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'analisa_transaksi_screen.dart';
 import 'capaian_bulan_lalu_screen.dart';
 import 'form_transaksi.dart';
@@ -42,7 +42,6 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
 
   @override
   Widget build(BuildContext context) {
-
     final showFullMonth = ref.watch(showFullMonthProvider);
     //
     final selectedDate = ref.watch(selectedDateProvider);
@@ -84,12 +83,11 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
     final nowMonth = DateTime(DateTime.now().year, DateTime.now().month);
     final selectedMonthKey = DateTime(selectedDate.year, selectedDate.month);
     final isCurrentMonth = selectedMonthKey == nowMonth;
-    final availableMonths =
-        {
-          nowMonth,
-          selectedMonthKey,
-          ...allTransaksi.map((t) => DateTime(t.waktu.year, t.waktu.month)),
-        }.toList()..sort((a, b) => b.compareTo(a));
+    final availableMonths = {
+      nowMonth,
+      selectedMonthKey,
+      ...allTransaksi.map((t) => DateTime(t.waktu.year, t.waktu.month)),
+    }.toList()..sort((a, b) => b.compareTo(a));
 
     final hasMonthData = allTransaksi.any(
       (t) =>
@@ -98,356 +96,461 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
     );
     final hasActiveFilter = isFilterActive;
 
+    final sliverAppBar = CollapsingSliverAppBar(
+      title: appBarTitle,
+      expandedTitle: 'Transaksi',
+      subtitle: hasActiveFilter ? 'Filter aktif' : null,
+    );
+
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              appBarTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.appBarHeadingStyle,
+      body: transaksiState.when(
+        loading: () => CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            sliverAppBar,
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (hasActiveFilter)
-              Text(
-                'Filter aktif',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
           ],
         ),
-      ),
-      body: SafeArea(
-        child: transaksiState.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, stack) => Center(child: Text('Error: $err')),
-          data: (transaksiList) {
-            String getAkunName(String? id) {
-              if (id == null) return '-';
+        error: (err, stack) => CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            sliverAppBar,
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('Error: $err')),
+            ),
+          ],
+        ),
+        data: (transaksiList) {
+          String getAkunName(String? id) {
+            if (id == null) return '-';
+            try {
+              return akunList.firstWhere((a) => a.id == id).nama;
+            } catch (_) {
+              return 'Akun terhapus';
+            }
+          }
+
+          List<String> getLabelNames(String? ids) {
+            if (ids == null || ids.isEmpty) return [];
+            return ids.split(',').map((id) {
               try {
-                return akunList.firstWhere((a) => a.id == id).nama;
+                return labelList.firstWhere((l) => l.id == id).nama;
               } catch (_) {
-                return 'Akun terhapus';
+                return 'Label terhapus';
               }
-            }
+            }).toList();
+          }
 
-            List<String> getLabelNames(String? ids) {
-              if (ids == null || ids.isEmpty) return [];
-              return ids.split(',').map((id) {
-                try {
-                  return labelList.firstWhere((l) => l.id == id).nama;
-                } catch (_) {
-                  return 'Label terhapus';
-                }
-              }).toList();
-            }
+          var filteredList = transaksiList;
 
-            var filteredList = transaksiList;
-
-            // 1. Filter Waktu (Rentang vs Tanggal/Bulan Spesifik)
-            if (isModeRentang && rentangAwal != null && rentangAkhir != null) {
-              filteredList = filteredList.where((t) {
-                final date = DateTime(t.waktu.year, t.waktu.month, t.waktu.day);
-                final start = DateTime(
-                  rentangAwal.year,
-                  rentangAwal.month,
-                  rentangAwal.day,
-                );
-                final end = DateTime(
-                  rentangAkhir.year,
-                  rentangAkhir.month,
-                  rentangAkhir.day,
-                );
-                return date.isAfter(start.subtract(const Duration(days: 1))) &&
-                    date.isBefore(end.add(const Duration(days: 1)));
-              }).toList();
+          // 1. Filter Waktu (Rentang vs Tanggal/Bulan Spesifik)
+          if (isModeRentang && rentangAwal != null && rentangAkhir != null) {
+            filteredList = filteredList.where((t) {
+              final date = DateTime(t.waktu.year, t.waktu.month, t.waktu.day);
+              final start = DateTime(
+                rentangAwal.year,
+                rentangAwal.month,
+                rentangAwal.day,
+              );
+              final end = DateTime(
+                rentangAkhir.year,
+                rentangAkhir.month,
+                rentangAkhir.day,
+              );
+              return date.isAfter(start.subtract(const Duration(days: 1))) &&
+                  date.isBefore(end.add(const Duration(days: 1)));
+            }).toList();
+          } else {
+            // Logika baru yang lebih sederhana untuk mematuhi kriteria filter
+            if (showFullMonth) {
+              // Cakupan satu bulan penuh
+              filteredList = filteredList
+                  .where(
+                    (t) =>
+                        t.waktu.year == selectedDate.year &&
+                        t.waktu.month == selectedDate.month,
+                  )
+                  .toList();
             } else {
-              // Logika baru yang lebih sederhana untuk mematuhi kriteria filter
-              if (showFullMonth) {
-                // Cakupan satu bulan penuh
-                filteredList = filteredList
-                    .where(
-                      (t) =>
-                          t.waktu.year == selectedDate.year &&
-                          t.waktu.month == selectedDate.month,
-                    )
-                    .toList();
+              // Cakupan satu hari (tanggal spesifik)
+              filteredList = filteredList
+                  .where(
+                    (t) =>
+                        t.waktu.year == selectedDate.year &&
+                        t.waktu.month == selectedDate.month &&
+                        t.waktu.day == selectedDate.day,
+                  )
+                  .toList();
+            }
+          }
+
+          // 2. Filter Kriteria (Jika aktif)
+          if (isFilterActive) {
+            if (filterTipe != null) {
+              filteredList = filteredList
+                  .where((t) => t.tipe == filterTipe)
+                  .toList();
+            }
+            if (filterCatatan.isNotEmpty) {
+              final query = filterCatatan.toLowerCase();
+              filteredList = filteredList
+                  .where((t) => t.catatan.toLowerCase().contains(query))
+                  .toList();
+            }
+            if (filterAkunId != null) {
+              filteredList = filteredList
+                  .where(
+                    (t) =>
+                        t.akunSumberId == filterAkunId ||
+                        t.akunTujuanId == filterAkunId,
+                  )
+                  .toList();
+            }
+            if (filterLabelId != null) {
+              filteredList = filteredList.where((t) {
+                if (t.tipe == TipeTransaksi.transfer) return false;
+                if (t.labelId == null || t.labelId!.isEmpty) return false;
+                final labels = t.labelId!.split(',');
+                return labels.contains(filterLabelId);
+              }).toList();
+            }
+          }
+
+          filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
+
+          String formatHeadingTanggal(DateTime dt) {
+            const hariMap = [
+              '',
+              'Senin',
+              'Selasa',
+              'Rabu',
+              'Kamis',
+              'Jumat',
+              'Sabtu',
+              'Minggu',
+            ];
+            return '${hariMap[dt.weekday]}, ${dt.day.toString().padLeft(2, '0')} ${bulanMap[dt.month]} ${dt.year}';
+          }
+
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final mediaPadding = MediaQuery.paddingOf(context);
+              final double lebarLayar =
+                  (constraints.maxWidth - mediaPadding.horizontal).clamp(
+                    0.0,
+                    double.infinity,
+                  );
+              final double minBodyHeight =
+                  CollapsingSliverAppBar.minBodyHeightFor(
+                    context,
+                    viewportHeight: constraints.maxHeight,
+                    mediaPadding: mediaPadding,
+                  );
+              final int crossAxisCount;
+
+              if (lebarLayar >= 840) {
+                crossAxisCount = 4;
+              } else if (lebarLayar >= 600) {
+                crossAxisCount = 3;
+              } else if (lebarLayar >= 400) {
+                crossAxisCount = 2;
               } else {
-                // Cakupan satu hari (tanggal spesifik)
-                filteredList = filteredList
-                    .where(
-                      (t) =>
-                          t.waktu.year == selectedDate.year &&
-                          t.waktu.month == selectedDate.month &&
-                          t.waktu.day == selectedDate.day,
-                    )
-                    .toList();
+                crossAxisCount = 1;
               }
-            }
 
-            // 2. Filter Kriteria (Jika aktif)
-            if (isFilterActive) {
-              if (filterTipe != null) {
-                filteredList = filteredList
-                    .where((t) => t.tipe == filterTipe)
-                    .toList();
-              }
-              if (filterCatatan.isNotEmpty) {
-                final query = filterCatatan.toLowerCase();
-                filteredList = filteredList
-                    .where((t) => t.catatan.toLowerCase().contains(query))
-                    .toList();
-              }
-              if (filterAkunId != null) {
-                filteredList = filteredList
-                    .where(
-                      (t) =>
-                          t.akunSumberId == filterAkunId ||
-                          t.akunTujuanId == filterAkunId,
-                    )
-                    .toList();
-              }
-              if (filterLabelId != null) {
-                filteredList = filteredList.where((t) {
-                  if (t.tipe == TipeTransaksi.transfer) return false;
-                  if (t.labelId == null || t.labelId!.isEmpty) return false;
-                  final labels = t.labelId!.split(',');
-                  return labels.contains(filterLabelId);
-                }).toList();
-              }
-            }
+              final double textScale = MediaQuery.textScalerOf(context)
+                  .scale(1.0);
+              final double effectiveScale = textScale > 1.0 ? textScale : 1.0;
+              final double cardMainAxisExtent = crossAxisCount == 1
+                  ? 18.0 + (48.0 * effectiveScale)
+                  : 19.0 + (71.0 * effectiveScale);
 
-            filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
+              // Hitung summary jumlah transaksi yang tampil
+              int countPemasukan = 0;
+              int countPengeluaran = 0;
+              int countTransfer = 0;
 
-            String formatHeadingTanggal(DateTime dt) {
-              const hariMap = [
-                '',
-                'Senin',
-                'Selasa',
-                'Rabu',
-                'Kamis',
-                'Jumat',
-                'Sabtu',
-                'Minggu',
-              ];
-              return '${hariMap[dt.weekday]}, ${dt.day.toString().padLeft(2, '0')} ${bulanMap[dt.month]} ${dt.year}';
-            }
-
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final double lebarLayar = constraints.maxWidth;
-                final int crossAxisCount;
-
-                if (lebarLayar >= 840) {
-                  crossAxisCount = 4;
-                } else if (lebarLayar >= 600) {
-                  crossAxisCount = 3;
-                } else if (lebarLayar >= 400) {
-                  crossAxisCount = 2;
-                } else {
-                  crossAxisCount = 1;
+              for (var t in filteredList) {
+                if (t.tipe == TipeTransaksi.pemasukan) {
+                  countPemasukan++;
+                } else if (t.tipe == TipeTransaksi.pengeluaran) {
+                  countPengeluaran++;
+                } else if (t.tipe == TipeTransaksi.transfer) {
+                  countTransfer++;
                 }
+              }
 
-                // Hitung summary jumlah transaksi yang tampil
-                int countPemasukan = 0;
-                int countPengeluaran = 0;
-                int countTransfer = 0;
+              final Map<String, List<TransaksiModel>> groupedTransactions = {};
+              for (var t in filteredList) {
+                final dateKey =
+                    '${t.waktu.year}-${t.waktu.month}-${t.waktu.day}';
+                groupedTransactions.putIfAbsent(dateKey, () => []).add(t);
+              }
 
-                for (var t in filteredList) {
-                  if (t.tipe == TipeTransaksi.pemasukan) {
-                    countPemasukan++;
-                  } else if (t.tipe == TipeTransaksi.pengeluaran) {
-                    countPengeluaran++;
-                  } else if (t.tipe == TipeTransaksi.transfer) {
-                    countTransfer++;
-                  }
-                }
+              final colorScheme = Theme.of(context).colorScheme;
+              final isDarkTheme =
+                  Theme.of(context).brightness == Brightness.dark;
 
-                final Map<String, List<TransaksiModel>> groupedTransactions =
-                    {};
-                for (var t in filteredList) {
-                  final dateKey =
-                      '${t.waktu.year}-${t.waktu.month}-${t.waktu.day}';
-                  groupedTransactions.putIfAbsent(dateKey, () => []).add(t);
-                }
-
-                final colorScheme = Theme.of(context).colorScheme;
-                final isDarkTheme =
-                    Theme.of(context).brightness == Brightness.dark;
-
-                return CustomScrollView(
-                  controller: _scrollController,
-                  slivers: [
-                      for (final entry in groupedTransactions.entries)
-                                  // Card Pembungkus Transaksi dalam Satu Hari
-                                  SliverToBoxAdapter(
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        8,
-                                        15,
-                                        8,
-                                        2,
-                                      ),
-                                      child: Card.filled(
-                                        margin: EdgeInsets.zero,
-                                        color: colorScheme.surfaceContainerLow,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
+              return CustomScrollView(
+                controller: _scrollController,
+                physics: CollapsingSliverAppBar.physicsFor(context),
+                slivers: [
+                  sliverAppBar,
+                  SliverSafeArea(
+                    top: false,
+                    sliver: SliverToBoxAdapter(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minBodyHeight),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final entry in groupedTransactions.entries)
+                              // Card Pembungkus Transaksi dalam Satu Hari
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
+                                child: Card.filled(
+                                  margin: EdgeInsets.zero,
+                                  color: colorScheme.surfaceContainerLow,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            4,
+                                            2,
+                                            4,
+                                            8,
+                                          ),
+                                          child: Text(
+                                            formatHeadingTanggal(
+                                              entry.value.first.waktu,
+                                            ),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                              color:
+                                                  colorScheme.onSurfaceVariant,
+                                            ),
                                           ),
                                         ),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(7),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.fromLTRB(
-                                                      4,
-                                                      2,
-                                                      4,
-                                                      8,
-                                                    ),
-                                                child: Text(
-                                                  formatHeadingTanggal(
-                                                    entry.value.first.waktu,
-                                                  ),
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 13,
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                ),
+                                        GridView.builder(
+                                          shrinkWrap: true,
+                                          physics:
+                                              const NeverScrollableScrollPhysics(),
+                                          padding: EdgeInsets.zero,
+                                          gridDelegate:
+                                              SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: crossAxisCount,
+                                                mainAxisExtent:
+                                                    cardMainAxisExtent,
+                                                crossAxisSpacing: 8,
+                                                mainAxisSpacing: 6,
                                               ),
-                                              GridView.builder(
-                                                shrinkWrap: true,
-                                                physics:
-                                                    const NeverScrollableScrollPhysics(),
-                                                padding: EdgeInsets.zero,
-                                                gridDelegate:
-                                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                                      crossAxisCount:
-                                                          crossAxisCount,
-                                                      mainAxisExtent: 82,
-                                                      crossAxisSpacing: 8,
-                                                      mainAxisSpacing: 6,
+                                          itemCount: entry.value.length,
+                                          itemBuilder: (context, index) {
+                                            final t = entry.value[index];
+
+                                            final double totalNominal =
+                                                t.tipe == TipeTransaksi.transfer
+                                                ? (t.nominal * t.kuantitas)
+                                                : (t.nominal * t.kuantitas) +
+                                                      (t.biayaTambahan ?? 0);
+
+                                            String namaSumber = getAkunName(
+                                              t.akunSumberId,
+                                            );
+                                            String namaTujuan = getAkunName(
+                                              t.akunTujuanId,
+                                            );
+                                            List<String> namaLabels =
+                                                t.tipe == TipeTransaksi.transfer
+                                                ? const []
+                                                : getLabelNames(t.labelId);
+
+                                            Color colorTipe;
+                                            String textAkun;
+
+                                            if (t.tipe ==
+                                                TipeTransaksi.pemasukan) {
+                                              colorTipe = Colors.green;
+                                              textAkun = 'Ke $namaTujuan';
+                                            } else if (t.tipe ==
+                                                TipeTransaksi.pengeluaran) {
+                                              colorTipe = Colors.red;
+                                              textAkun = 'Dari $namaSumber';
+                                            } else {
+                                              colorTipe = Colors.blue;
+                                              textAkun =
+                                                  '$namaSumber ➔ $namaTujuan';
+                                            }
+
+                                            final bool isBeku =
+                                                MonthlyFreezeGuard.isFrozen(
+                                                  t.waktu,
+                                                );
+
+                                            final Color filledCardColor = isBeku
+                                                ? Color.alphaBlend(
+                                                    colorTipe.withValues(
+                                                      alpha: isDarkTheme
+                                                          ? 0.12
+                                                          : 0.06,
                                                     ),
-                                                itemCount: entry.value.length,
-                                                itemBuilder: (context, index) {
-                                                  final t = entry.value[index];
+                                                    colorScheme
+                                                        .surfaceContainerHighest,
+                                                  )
+                                                : Color.alphaBlend(
+                                                    colorTipe.withValues(
+                                                      alpha: isDarkTheme
+                                                          ? 0.22
+                                                          : 0.12,
+                                                    ),
+                                                    colorScheme
+                                                        .surfaceContainerHigh,
+                                                  );
 
-                                                  final double totalNominal =
-                                                      t.tipe ==
-                                                          TipeTransaksi.transfer
-                                                      ? (t.nominal *
-                                                            t.kuantitas)
-                                                      : (t.nominal *
-                                                                t.kuantitas) +
-                                                            (t.biayaTambahan ??
-                                                                0);
-
-                                                  String namaSumber =
-                                                      getAkunName(
-                                                        t.akunSumberId,
-                                                      );
-                                                  String namaTujuan =
-                                                      getAkunName(
-                                                        t.akunTujuanId,
-                                                      );
-                                                  List<String> namaLabels =
-                                                      t.tipe ==
-                                                          TipeTransaksi.transfer
-                                                      ? const []
-                                                      : getLabelNames(
-                                                          t.labelId,
-                                                        );
-
-                                                  Color colorTipe;
-                                                  String textAkun;
-
-                                                  if (t.tipe ==
-                                                      TipeTransaksi.pemasukan) {
-                                                    colorTipe = Colors.green;
-                                                    textAkun = 'Ke $namaTujuan';
-                                                  } else if (t.tipe ==
-                                                      TipeTransaksi
-                                                          .pengeluaran) {
-                                                    colorTipe = Colors.red;
-                                                    textAkun =
-                                                        'Dari $namaSumber';
-                                                  } else {
-                                                    colorTipe = Colors.blue;
-                                                    textAkun =
-                                                        '$namaSumber ➔ $namaTujuan';
-                                                  }
-
-                                                  final bool isBeku =
-                                                      MonthlyFreezeGuard.isFrozen(
-                                                        t.waktu,
-                                                      );
-
-                                                  final Color filledCardColor =
-                                                      isBeku
-                                                      ? Color.alphaBlend(
-                                                          colorTipe.withValues(
-                                                            alpha: isDarkTheme
-                                                                ? 0.12
-                                                                : 0.06,
-                                                          ),
-                                                          colorScheme
-                                                              .surfaceContainerHighest,
-                                                        )
-                                                      : Color.alphaBlend(
-                                                          colorTipe.withValues(
-                                                            alpha: isDarkTheme
-                                                                ? 0.22
-                                                                : 0.12,
-                                                          ),
-                                                          colorScheme
-                                                              .surfaceContainerHigh,
-                                                        );
-
-                                                  return Card.filled(
-                                                    margin: EdgeInsets.zero,
-                                                    color: filledCardColor,
-                                                    shape:
-                                                        RoundedRectangleBorder(
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                12,
+                                            return Card.filled(
+                                              margin: EdgeInsets.zero,
+                                              color: filledCardColor,
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: InkWell(
+                                                onTap: () =>
+                                                    _tampilSummaryTransaksi(
+                                                      context,
+                                                      t,
+                                                      namaSumber,
+                                                      namaTujuan,
+                                                      namaLabels,
+                                                      isBeku,
+                                                    ),
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 12,
+                                                        vertical: 8,
+                                                      ),
+                                                  child: crossAxisCount == 1
+                                                      ? Row(
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .center,
+                                                          children: [
+                                                            Expanded(
+                                                              flex: 4,
+                                                              child: Row(
+                                                                mainAxisSize:
+                                                                    MainAxisSize
+                                                                        .min,
+                                                                children: [
+                                                                  Flexible(
+                                                                    child: Text(
+                                                                      totalNominal
+                                                                          .toIdr(),
+                                                                      style: TextStyle(
+                                                                        fontSize:
+                                                                            15,
+                                                                        color:
+                                                                            colorTipe,
+                                                                        fontWeight:
+                                                                            FontWeight.bold,
+                                                                      ),
+                                                                      maxLines:
+                                                                          1,
+                                                                      overflow:
+                                                                          TextOverflow
+                                                                              .ellipsis,
+                                                                    ),
+                                                                  ),
+                                                                  if (isBeku) ...[
+                                                                    const SizedBox(
+                                                                      width: 4,
+                                                                    ),
+                                                                    const Tooltip(
+                                                                      message: 'Catatan bulan lalu (beku)',
+                                                                      child: Icon(
+                                                                        Icons
+                                                                            .ac_unit_rounded,
+                                                                        size:
+                                                                            14,
+                                                                        color: Colors
+                                                                            .blueGrey,
+                                                                      ),
+                                                                    ),
+                                                                  ],
+                                                                ],
                                                               ),
-                                                        ),
-                                                    clipBehavior:
-                                                        Clip.antiAlias,
-                                                    child: InkWell(
-                                                      onTap: () =>
-                                                          _tampilSummaryTransaksi(
-                                                            context,
-                                                            t,
-                                                            namaSumber,
-                                                            namaTujuan,
-                                                            namaLabels,
-                                                            isBeku,
-                                                          ),
-                                                      child: Padding(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 12,
-                                                              vertical: 8,
                                                             ),
-                                                        child: Column(
+                                                            const SizedBox(
+                                                              width: 12,
+                                                            ),
+                                                            Expanded(
+                                                              flex: 5,
+                                                              child: Column(
+                                                                mainAxisAlignment:
+                                                                    MainAxisAlignment
+                                                                        .center,
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .end,
+                                                                children: [
+                                                                  Text(
+                                                                    t.catatan,
+                                                                    textAlign:
+                                                                        TextAlign
+                                                                            .end,
+                                                                    style: const TextStyle(
+                                                                      fontSize:
+                                                                          13,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w500,
+                                                                    ),
+                                                                    maxLines: 1,
+                                                                    overflow:
+                                                                        TextOverflow
+                                                                            .ellipsis,
+                                                                  ),
+                                                                  const SizedBox(
+                                                                    height: 1,
+                                                                  ),
+                                                                  Text(
+                                                                    textAkun,
+                                                                    textAlign:
+                                                                        TextAlign
+                                                                            .end,
+                                                                    style: TextStyle(
+                                                                      fontSize:
+                                                                          11,
+                                                                      color: colorScheme
+                                                                          .onSurfaceVariant,
+                                                                    ),
+                                                                    maxLines: 1,
+                                                                    overflow:
+                                                                        TextOverflow
+                                                                            .ellipsis,
+                                                                  ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        )
+                                                      : Column(
                                                           mainAxisAlignment:
                                                               MainAxisAlignment
                                                                   .center,
@@ -481,8 +584,7 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                                                                     width: 4,
                                                                   ),
                                                                   const Tooltip(
-                                                                    message:
-                                                                        'Catatan bulan lalu (beku)',
+                                                                    message: 'Catatan bulan lalu (beku)',
                                                                     child: Icon(
                                                                       Icons
                                                                           .ac_unit_rounded,
@@ -499,14 +601,12 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                                                             ),
                                                             Text(
                                                               t.catatan,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    fontSize:
-                                                                        13,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w500,
-                                                                  ),
+                                                              style: const TextStyle(
+                                                                fontSize: 13,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w500,
+                                                              ),
                                                               maxLines: 1,
                                                               overflow:
                                                                   TextOverflow
@@ -529,332 +629,299 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                                                             ),
                                                           ],
                                                         ),
-                                                      ),
-                                                    ),
-                                                  );
-                                                },
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                // Kotak Informasi / Ringkasan Paling Bawah (selalu tampil)
-                                if (filteredList.isNotEmpty)
-                                  SliverToBoxAdapter(
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        16,
-                                        24,
-                                        16,
-                                        104,
-                                      ),
-                                      child: Card(
-                                        elevation: 0,
-                                        clipBehavior: Clip.antiAlias,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .surfaceContainerHighest,
-                                        child: InkWell(
-                                          onTap: () {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    const AnalisaTransaksiScreen(),
+                                                ),
                                               ),
                                             );
                                           },
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(16.0),
-                                            child: Column(
-                                              children: [
-                                                const Text(
-                                                  'Ringkasan Jumlah Transaksi',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 16),
-                                                Row(
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment
-                                                          .spaceEvenly,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            // Kotak Informasi / Ringkasan Paling Bawah (selalu tampil)
+                            if (filteredList.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card(
+                                  elevation: 0,
+                                  clipBehavior: Clip.antiAlias,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const AnalisaTransaksiScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16.0),
+                                      child: Column(
+                                        children: [
+                                          const Text(
+                                            'Ringkasan Jumlah Transaksi',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceEvenly,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
                                                   children: [
-                                                    Expanded(
-                                                      child: Column(
-                                                        children: [
-                                                          const Icon(
-                                                            Icons.arrow_upward,
-                                                            color: Colors.red,
-                                                          ),
-                                                          const SizedBox(
-                                                            height: 4,
-                                                          ),
-                                                          Text(
-                                                            '$countPengeluaran Keluar',
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style:
-                                                                const TextStyle(
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ),
+                                                    const Icon(
+                                                      Icons.arrow_upward,
+                                                      color: Colors.red,
                                                     ),
-                                                    const SizedBox(width: 6),
-                                                    Expanded(
-                                                      child: Column(
-                                                        children: [
-                                                          const Icon(
-                                                            Icons
-                                                                .arrow_downward,
-                                                            color: Colors.green,
-                                                          ),
-                                                          const SizedBox(
-                                                            height: 4,
-                                                          ),
-                                                          Text(
-                                                            '$countPemasukan Masuk',
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style:
-                                                                const TextStyle(
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                ),
-                                                          ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Expanded(
-                                                      child: Column(
-                                                        children: [
-                                                          const Icon(
-                                                            Icons.swap_horiz,
-                                                            color: Colors.blue,
-                                                          ),
-                                                          const SizedBox(
-                                                            height: 4,
-                                                          ),
-                                                          Text(
-                                                            '$countTransfer Transfer',
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style:
-                                                                const TextStyle(
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                ),
-                                                          ),
-                                                        ],
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countPengeluaran Keluar',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
                                                       ),
                                                     ),
                                                   ],
                                                 ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                else if (isFilterActive)
-                                  SliverToBoxAdapter(
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        16,
-                                        24,
-                                        16,
-                                        104,
-                                      ),
-                                      child: Card.filled(
-                                        color:
-                                            colorScheme.surfaceContainerHighest,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(20.0),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.search_off_rounded,
-                                                size: 36,
-                                                color: colorScheme
-                                                    .onSurfaceVariant,
                                               ),
-                                              const SizedBox(height: 10),
-                                              const Text(
-                                                'Tidak ada transaksi yang cocok',
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.arrow_downward,
+                                                      color: Colors.green,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countPemasukan Masuk',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                'Coba ubah atau hapus filter yang sedang aktif.',
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  color: colorScheme
-                                                      .onSurfaceVariant,
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.swap_horiz,
+                                                      color: Colors.blue,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countTransfer Transfer',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
                                             ],
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ),
-                                  )
-                                else if (isCurrentMonth &&
-                                    DateTime.now().day == 1)
-                                  SliverToBoxAdapter(
+                                  ),
+                                ),
+                              )
+                            else if (isFilterActive)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color: colorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.search_off_rounded,
+                                          size: 36,
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Tidak ada transaksi yang cocok',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Coba ubah atau hapus filter yang sedang aktif.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (isCurrentMonth && DateTime.now().day == 1)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  clipBehavior: Clip.antiAlias,
+                                  color: colorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const CapaianBulanLaluScreen(),
+                                        ),
+                                      );
+                                    },
                                     child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        16,
-                                        24,
-                                        16,
-                                        104,
-                                      ),
-                                      child: Card.filled(
-                                        clipBehavior: Clip.antiAlias,
-                                        color:
-                                            colorScheme.surfaceContainerHighest,
-                                        child: InkWell(
-                                          onTap: () {
-                                            Navigator.push(
-                                              context,
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    const CapaianBulanLaluScreen(),
-                                              ),
-                                            );
-                                          },
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(20.0),
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.celebration_rounded,
-                                                  size: 36,
+                                      padding: const EdgeInsets.all(20.0),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.celebration_rounded,
+                                            size: 36,
+                                            color: colorScheme.primary,
+                                          ),
+                                          const SizedBox(height: 10),
+                                          const Text(
+                                            'Telah Masuk Bulan Baru',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Belum ada catatan transaksi di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color:
+                                                  colorScheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Lihat Capaian Bulan Lalu',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
                                                   color: colorScheme.primary,
                                                 ),
-                                                const SizedBox(height: 10),
-                                                const Text(
-                                                  'Telah Masuk Bulan Baru',
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontSize: 15,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 6),
-                                                Text(
-                                                  'Belum ada catatan transaksi di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontSize: 12.5,
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Text(
-                                                      'Lihat Capaian Bulan Lalu',
-                                                      style: TextStyle(
-                                                        fontSize: 12.5,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color:
-                                                            colorScheme.primary,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 4),
-                                                    Icon(
-                                                      Icons
-                                                          .arrow_forward_rounded,
-                                                      size: 16,
-                                                      color:
-                                                          colorScheme.primary,
-                                                    ),
-                                                  ],
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  SliverToBoxAdapter(
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        16,
-                                        24,
-                                        16,
-                                        104,
-                                      ),
-                                      child: Card.filled(
-                                        color:
-                                            colorScheme.surfaceContainerHighest,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(20.0),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
+                                              ),
+                                              const SizedBox(width: 4),
                                               Icon(
-                                                Icons.receipt_long_rounded,
-                                                size: 36,
-                                                color: colorScheme
-                                                    .onSurfaceVariant,
-                                              ),
-                                              const SizedBox(height: 10),
-                                              Text(
-                                                showFullMonth
-                                                    ? 'Belum ada transaksi bulan ini'
-                                                    : 'Belum ada transaksi pada tanggal ini',
-                                                textAlign: TextAlign.center,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                'Tambahkan catatan baru melalui tombol + di bawah.',
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  color: colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
+                                                Icons.arrow_forward_rounded,
+                                                size: 16,
+                                                color: colorScheme.primary,
                                               ),
                                             ],
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                    ],
-                  );
-                },
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color: colorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.receipt_long_rounded,
+                                          size: 36,
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          showFullMonth
+                                              ? 'Belum ada transaksi bulan ini'
+                                              : 'Belum ada transaksi pada tanggal ini',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Tambahkan catatan baru melalui tombol + di bawah.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               );
             },
-          ),
-        ),
+          );
+        },
+      ),
       floatingActionButton: Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.paddingOf(context).bottom + 12,
@@ -890,9 +957,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                         height: 56,
                         child: Icon(
                           Icons.arrow_back_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -947,9 +1014,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                               ? Theme.of(context).colorScheme.primary
                               : (isBulanBeku
                                     ? Colors.blueGrey
-                                    : Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant),
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                         ),
                         const SizedBox(width: 12),
                         Text(
@@ -983,9 +1050,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                           Icon(
                             Icons.calendar_month_rounded,
                             size: 20,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -993,9 +1060,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSecondaryContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSecondaryContainer,
                             ),
                           ),
                         ],
@@ -1009,9 +1076,8 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                 Tooltip(
                   message: 'Filter',
                   child: Material(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.12),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -1021,9 +1087,8 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                       height: 56,
                       child: Icon(
                         Icons.filter_alt_rounded,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.38),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.38),
                       ),
                     ),
                   ),
@@ -1100,9 +1165,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                           backgroundColor: Colors.orange.shade700,
                           child: Icon(
                             Icons.filter_alt_rounded,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onTertiaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onTertiaryContainer,
                           ),
                         ),
                       ),
@@ -1126,9 +1191,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
                         height: 56,
                         child: Icon(
                           Icons.filter_alt_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -1480,244 +1545,252 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
           controllers: [catatanCtrl],
           child: StatefulBuilder(
             builder: (contextState, setStateDialog) {
-            bool hasInput() {
-              return tempCatatan.trim().isNotEmpty ||
-                  tempAkunId != null ||
-                  tempLabelId != null ||
-                  tempTipe != null;
-            }
+              bool hasInput() {
+                return tempCatatan.trim().isNotEmpty ||
+                    tempAkunId != null ||
+                    tempLabelId != null ||
+                    tempTipe != null;
+              }
 
-            bool hasChanged() {
-              return tempCatatan != initialCatatan ||
-                  tempAkunId != initialAkunId ||
-                  tempLabelId != initialLabelId ||
-                  tempTipe != initialTipe;
-            }
+              bool hasChanged() {
+                return tempCatatan != initialCatatan ||
+                    tempAkunId != initialAkunId ||
+                    tempLabelId != initialLabelId ||
+                    tempTipe != initialTipe;
+              }
 
-            Future<void> prosesBatal() async {
-              if (hasChanged()) {
-                final confirm = await showDialog<bool>(
-                  context: dialogContext,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Batalkan Perubahan?'),
-                    content: const Text(
-                      'Anda memiliki perubahan filter yang belum diterapkan. Buang perubahan?',
+              Future<void> prosesBatal() async {
+                if (hasChanged()) {
+                  final confirm = await showDialog<bool>(
+                    context: dialogContext,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Batalkan Perubahan?'),
+                      content: const Text(
+                        'Anda memiliki perubahan filter yang belum diterapkan. Buang perubahan?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Lanjut Edit'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Buang'),
+                        ),
+                      ],
                     ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Lanjut Edit'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Buang'),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirm == true && dialogContext.mounted) {
+                  );
+                  if (confirm == true && dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                } else {
                   Navigator.pop(dialogContext);
                 }
-              } else {
-                Navigator.pop(dialogContext);
               }
-            }
 
-            final sortedAkunList = [...akunList]
-              ..sort(
-                (a, b) => a.nama.toLowerCase().compareTo(b.nama.toLowerCase()),
-              );
-            final filteredLabels =
-                (tempTipe == null
-                      ? [...labelList]
-                      : labelList.where((l) {
-                          final targetTipe = tempTipe == TipeTransaksi.pemasukan
-                              ? TipeLabel.pemasukan
-                              : TipeLabel.pengeluaran;
-                          return l.tipe == targetTipe;
-                        }).toList())
-                  ..sort((a, b) {
-                    final cmp = a.nama.toLowerCase().compareTo(
-                      b.nama.toLowerCase(),
-                    );
-                    if (cmp != 0) return cmp;
-                    return a.tipe.name.compareTo(b.tipe.name);
-                  });
-            final validTempAkunId = sortedAkunList.any((a) => a.id == tempAkunId)
-                ? tempAkunId
-                : null;
-            final validTempLabelId =
-                filteredLabels.any((l) => l.id == tempLabelId)
-                ? tempLabelId
-                : null;
+              final sortedAkunList = [...akunList]
+                ..sort(
+                  (a, b) =>
+                      a.nama.toLowerCase().compareTo(b.nama.toLowerCase()),
+                );
+              final filteredLabels =
+                  (tempTipe == null
+                        ? [...labelList]
+                        : labelList.where((l) {
+                            final targetTipe =
+                                tempTipe == TipeTransaksi.pemasukan
+                                ? TipeLabel.pemasukan
+                                : TipeLabel.pengeluaran;
+                            return l.tipe == targetTipe;
+                          }).toList())
+                    ..sort((a, b) {
+                      final cmp = a.nama.toLowerCase().compareTo(
+                        b.nama.toLowerCase(),
+                      );
+                      if (cmp != 0) return cmp;
+                      return a.tipe.name.compareTo(b.tipe.name);
+                    });
+              final validTempAkunId =
+                  sortedAkunList.any((a) => a.id == tempAkunId)
+                  ? tempAkunId
+                  : null;
+              final validTempLabelId =
+                  filteredLabels.any((l) => l.id == tempLabelId)
+                  ? tempLabelId
+                  : null;
 
-            return PopScope<void>(
-              canPop: !hasChanged(),
-              onPopInvokedWithResult: (bool didPop, void result) async {
-                if (didPop) return;
-                await prosesBatal();
-              },
-              child: AlertDialog(
-                title: const Text('Filter Transaksi'),
-                content: SizedBox(
-                  width: 400,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        DropdownButtonFormField<TipeTransaksi>(
-                          isExpanded: true,
-                          initialValue: tempTipe,
-                          decoration: const InputDecoration(
-                            labelText: 'Jenis Transaksi',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: TipeTransaksi.pemasukan,
-                              child: Text(
-                                'Pemasukan',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+              return PopScope<void>(
+                canPop: !hasChanged(),
+                onPopInvokedWithResult: (bool didPop, void result) async {
+                  if (didPop) return;
+                  await prosesBatal();
+                },
+                child: AlertDialog(
+                  title: const Text('Filter Transaksi'),
+                  content: SizedBox(
+                    width: 400,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          DropdownButtonFormField<TipeTransaksi>(
+                            isExpanded: true,
+                            initialValue: tempTipe,
+                            decoration: const InputDecoration(
+                              labelText: 'Jenis Transaksi',
+                              border: OutlineInputBorder(),
                             ),
-                            DropdownMenuItem(
-                              value: TipeTransaksi.pengeluaran,
-                              child: Text(
-                                'Pengeluaran',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: TipeTransaksi.transfer,
-                              child: Text(
-                                'Transfer Antarakun',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                          onChanged: (val) => setStateDialog(() {
-                            tempTipe = val;
-                            if (val == TipeTransaksi.transfer) {
-                              tempLabelId = null;
-                            } else if (val != null && tempLabelId != null) {
-                              final targetTipe = val == TipeTransaksi.pemasukan
-                                  ? TipeLabel.pemasukan
-                                  : TipeLabel.pengeluaran;
-                              final stillValid = labelList.any(
-                                (l) =>
-                                    l.id == tempLabelId && l.tipe == targetTipe,
-                              );
-                              if (!stillValid) {
-                                tempLabelId = null;
-                              }
-                            }
-                          }),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: validTempAkunId,
-                          decoration: const InputDecoration(
-                            labelText: 'Akun',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: sortedAkunList
-                              .map(
-                                (a) => DropdownMenuItem(
-                                  value: a.id,
-                                  child: Text(
-                                    a.nama,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: TipeTransaksi.pemasukan,
+                                child: Text(
+                                  'Pemasukan',
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (val) => setStateDialog(() {
-                            tempAkunId = val;
-                          }),
-                        ),
-                        if (tempTipe != TipeTransaksi.transfer) ...[
+                              ),
+                              DropdownMenuItem(
+                                value: TipeTransaksi.pengeluaran,
+                                child: Text(
+                                  'Pengeluaran',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: TipeTransaksi.transfer,
+                                child: Text(
+                                  'Transfer Antarakun',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                            onChanged: (val) => setStateDialog(() {
+                              tempTipe = val;
+                              if (val == TipeTransaksi.transfer) {
+                                tempLabelId = null;
+                              } else if (val != null && tempLabelId != null) {
+                                final targetTipe =
+                                    val == TipeTransaksi.pemasukan
+                                    ? TipeLabel.pemasukan
+                                    : TipeLabel.pengeluaran;
+                                final stillValid = labelList.any(
+                                  (l) =>
+                                      l.id == tempLabelId &&
+                                      l.tipe == targetTipe,
+                                );
+                                if (!stillValid) {
+                                  tempLabelId = null;
+                                }
+                              }
+                            }),
+                          ),
                           const SizedBox(height: 12),
                           DropdownButtonFormField<String>(
-                            key: ValueKey(
-                              'filter_label_${tempTipe?.name ?? 'all'}_${validTempLabelId ?? ''}',
-                            ),
                             isExpanded: true,
-                            initialValue: validTempLabelId,
-                            decoration: InputDecoration(
-                              labelText: tempTipe == TipeTransaksi.pemasukan
-                                  ? 'Label Pemasukan'
-                                  : (tempTipe == TipeTransaksi.pengeluaran
-                                        ? 'Label Pengeluaran'
-                                        : 'Label'),
-                              border: const OutlineInputBorder(),
+                            initialValue: validTempAkunId,
+                            decoration: const InputDecoration(
+                              labelText: 'Akun',
+                              border: OutlineInputBorder(),
                             ),
-                            items: filteredLabels
+                            items: sortedAkunList
                                 .map(
-                                  (l) => DropdownMenuItem(
-                                    value: l.id,
+                                  (a) => DropdownMenuItem(
+                                    value: a.id,
                                     child: Text(
-                                      tempTipe == null
-                                          ? '${l.nama} (${l.tipe == TipeLabel.pemasukan ? 'Pemasukan' : 'Pengeluaran'})'
-                                          : l.nama,
+                                      a.nama,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 )
                                 .toList(),
                             onChanged: (val) => setStateDialog(() {
-                              tempLabelId = val;
+                              tempAkunId = val;
                             }),
                           ),
-                        ],
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: catatanCtrl,
-                          maxLength: 64,
-                          decoration: const InputDecoration(
-                            labelText: 'Catatan',
-                            prefixIcon: Icon(Icons.search),
-                            border: OutlineInputBorder(),
+                          if (tempTipe != TipeTransaksi.transfer) ...[
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                'filter_label_${tempTipe?.name ?? 'all'}_${validTempLabelId ?? ''}',
+                              ),
+                              isExpanded: true,
+                              initialValue: validTempLabelId,
+                              decoration: InputDecoration(
+                                labelText: tempTipe == TipeTransaksi.pemasukan
+                                    ? 'Label Pemasukan'
+                                    : (tempTipe == TipeTransaksi.pengeluaran
+                                          ? 'Label Pengeluaran'
+                                          : 'Label'),
+                                border: const OutlineInputBorder(),
+                              ),
+                              items: filteredLabels
+                                  .map(
+                                    (l) => DropdownMenuItem(
+                                      value: l.id,
+                                      child: Text(
+                                        tempTipe == null
+                                            ? '${l.nama} (${l.tipe == TipeLabel.pemasukan ? 'Pemasukan' : 'Pengeluaran'})'
+                                            : l.nama,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) => setStateDialog(() {
+                                tempLabelId = val;
+                              }),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: catatanCtrl,
+                            maxLength: 64,
+                            decoration: const InputDecoration(
+                              labelText: 'Catatan',
+                              prefixIcon: Icon(Icons.search),
+                              border: OutlineInputBorder(),
+                            ),
+                            onChanged: (val) {
+                              tempCatatan = val;
+                              setStateDialog(() {});
+                            },
                           ),
-                          onChanged: (val) {
-                            tempCatatan = val;
-                            setStateDialog(() {});
-                          },
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
+                  actions: [
+                    TextButton(
+                      onPressed: prosesBatal,
+                      child: const Text('Batal'),
+                    ),
+                    FilledButton(
+                      onPressed: hasInput()
+                          ? () {
+                              Navigator.pop(dialogContext);
+
+                              ref.read(filterCatatanProvider.notifier).state =
+                                  tempCatatan.trim();
+                              ref.read(filterAkunIdProvider.notifier).state =
+                                  tempAkunId;
+                              ref.read(filterLabelIdProvider.notifier).state =
+                                  tempLabelId;
+                              ref.read(filterTipeProvider.notifier).state =
+                                  tempTipe;
+
+                              ref.read(isFilterActiveProvider.notifier).state =
+                                  tempCatatan.trim().isNotEmpty ||
+                                  tempAkunId != null ||
+                                  tempLabelId != null ||
+                                  tempTipe != null;
+                            }
+                          : null,
+                      child: const Text('Terapkan'),
+                    ),
+                  ],
                 ),
-                actions: [
-                  TextButton(onPressed: prosesBatal, child: const Text('Batal')),
-                  FilledButton(
-                    onPressed: hasInput()
-                        ? () {
-                            Navigator.pop(dialogContext);
-
-                            ref.read(filterCatatanProvider.notifier).state =
-                                tempCatatan.trim();
-                            ref.read(filterAkunIdProvider.notifier).state =
-                                tempAkunId;
-                            ref.read(filterLabelIdProvider.notifier).state =
-                                tempLabelId;
-                            ref.read(filterTipeProvider.notifier).state =
-                                tempTipe;
-
-                            ref.read(isFilterActiveProvider.notifier).state =
-                                tempCatatan.trim().isNotEmpty ||
-                                tempAkunId != null ||
-                                tempLabelId != null ||
-                                tempTipe != null;
-                          }
-                        : null,
-                    child: const Text('Terapkan'),
-                  ),
-                ],
-              ),
-            );
-          },
+              );
+            },
           ),
         );
       },

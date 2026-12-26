@@ -4,9 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controllers/pinjam_barang_controller.dart';
 import '../models/pinjam_barang_model.dart';
-import '../utils/app_typography.dart';
 import '../utils/dialog_controller_scope.dart';
 import '../utils/monthly_freeze_guard.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'analisa_pinjam_screen.dart';
 import 'capaian_bulan_lalu_screen.dart';
 import 'form_pinjam_barang.dart';
@@ -18,7 +18,9 @@ final pinjamSelectedMonthProvider = StateProvider<DateTime>((ref) {
 final pinjamIsFilterActiveProvider = StateProvider<bool>((ref) => false);
 final pinjamFilterKataKunciProvider = StateProvider<String>((ref) => '');
 final pinjamFilterNamaProvider = StateProvider<String?>((ref) => null);
-final pinjamFilterTipeProvider = StateProvider<TipePinjamBarang?>((ref) => null);
+final pinjamFilterTipeProvider = StateProvider<TipePinjamBarang?>(
+  (ref) => null,
+);
 final pinjamFilterStatusSelesaiProvider = StateProvider<bool?>((ref) => null);
 
 class PinjamScreen extends ConsumerStatefulWidget {
@@ -116,12 +118,11 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
     final nowMonth = DateTime(DateTime.now().year, DateTime.now().month);
     final selectedMonthKey = DateTime(selectedMonth.year, selectedMonth.month);
     final isCurrentMonth = selectedMonthKey == nowMonth;
-    final availableMonths =
-        {
-          nowMonth,
-          selectedMonthKey,
-          ...allItems.map((e) => DateTime(e.waktu.year, e.waktu.month)),
-        }.toList()..sort((a, b) => b.compareTo(a));
+    final availableMonths = {
+      nowMonth,
+      selectedMonthKey,
+      ...allItems.map((e) => DateTime(e.waktu.year, e.waktu.month)),
+    }.toList()..sort((a, b) => b.compareTo(a));
     final displayMonth =
         '${_bulanShortMap[selectedMonthKey.month]} ${selectedMonthKey.year}';
     final appBarTitle = 'Pinjam Barang $displayMonth';
@@ -138,488 +139,509 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
         filterTipe != null ||
         filterStatusSelesai != null;
 
+    final sliverAppBar = CollapsingSliverAppBar(
+      title: appBarTitle,
+      expandedTitle: 'Pinjam Barang',
+      subtitle: hasActiveFilter ? 'Filter aktif' : null,
+      subtitleColor: rootColorScheme.primary,
+    );
+
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              appBarTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.appBarHeadingStyle,
+      body: state.when(
+        loading: () => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (hasActiveFilter)
-              Text(
-                'Filter aktif',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: rootColorScheme.primary,
-                ),
-              ),
           ],
         ),
-      ),
-      body: SafeArea(
-        child: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, stack) => Center(child: Text('Error: $err')),
-          data: (listData) {
-            // 1. Terapkan Cakupan Murni 1 Bulan (identik dengan Transaksi & Tukar Uang)
-            var filteredList = listData
+        error: (err, stack) => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('Error: $err')),
+            ),
+          ],
+        ),
+        data: (listData) {
+          // 1. Terapkan Cakupan Murni 1 Bulan (identik dengan Transaksi & Tukar Uang)
+          var filteredList = listData
+              .where(
+                (e) =>
+                    e.waktu.year == selectedMonthKey.year &&
+                    e.waktu.month == selectedMonthKey.month,
+              )
+              .toList();
+
+          // 2. Terapkan Filter Kriteria (hanya pada cakupan murni 1 bulan)
+          if (filterNama != null && filterNama.isNotEmpty) {
+            final targetNama = filterNama.trim().toLowerCase();
+            filteredList = filteredList
+                .where((e) => e.pihakTerkait.trim().toLowerCase() == targetNama)
+                .toList();
+          }
+
+          if (filterStatusSelesai != null) {
+            filteredList = filteredList
+                .where((e) => e.isSelesai == filterStatusSelesai)
+                .toList();
+          }
+          if (filterTipe != null) {
+            filteredList = filteredList
+                .where((e) => e.tipe == filterTipe)
+                .toList();
+          }
+          if (filterKataKunci.isNotEmpty) {
+            final query = filterKataKunci.toLowerCase();
+            filteredList = filteredList
                 .where(
                   (e) =>
-                      e.waktu.year == selectedMonthKey.year &&
-                      e.waktu.month == selectedMonthKey.month,
+                      e.namaBarang.toLowerCase().contains(query) ||
+                      e.catatan.toLowerCase().contains(query),
                 )
                 .toList();
+          }
 
-            // 2. Terapkan Filter Kriteria (hanya pada cakupan murni 1 bulan)
-            if (filterNama != null && filterNama.isNotEmpty) {
-              final targetNama = filterNama.trim().toLowerCase();
-              filteredList = filteredList
-                  .where(
-                    (e) => e.pihakTerkait.trim().toLowerCase() == targetNama,
-                  )
-                  .toList();
-            }
+          // 3. Riwayat belum dikembalikan dari bulan-bulan sebelumnya (terpisah dari filter 1 bulan)
+          final carryOverList = (isCurrentMonth && !hasActiveFilter)
+              ? (listData
+                    .where(
+                      (e) =>
+                          !e.isSelesai &&
+                          DateTime(
+                            e.waktu.year,
+                            e.waktu.month,
+                          ).isBefore(selectedMonthKey),
+                    )
+                    .toList()
+                  ..sort((a, b) => b.waktu.compareTo(a.waktu)))
+              : <PinjamBarangModel>[];
 
-            if (filterStatusSelesai != null) {
-              filteredList = filteredList
-                  .where((e) => e.isSelesai == filterStatusSelesai)
-                  .toList();
-            }
-            if (filterTipe != null) {
-              filteredList = filteredList
-                  .where((e) => e.tipe == filterTipe)
-                  .toList();
-            }
-            if (filterKataKunci.isNotEmpty) {
-              final query = filterKataKunci.toLowerCase();
-              filteredList = filteredList
-                  .where(
-                    (e) =>
-                        e.namaBarang.toLowerCase().contains(query) ||
-                        e.catatan.toLowerCase().contains(query),
-                  )
-                  .toList();
-            }
+          filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
 
-            // 3. Riwayat belum dikembalikan dari bulan-bulan sebelumnya (terpisah dari filter 1 bulan)
-            final carryOverList = (isCurrentMonth && !hasActiveFilter)
-                ? (listData
-                      .where(
-                        (e) =>
-                            !e.isSelesai &&
-                            DateTime(
-                              e.waktu.year,
-                              e.waktu.month,
-                            ).isBefore(selectedMonthKey),
-                      )
-                      .toList()
-                    ..sort((a, b) => b.waktu.compareTo(a.waktu)))
-                : <PinjamBarangModel>[];
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final mediaPadding = MediaQuery.paddingOf(context);
+              final w = (constraints.maxWidth - mediaPadding.horizontal).clamp(
+                0.0,
+                double.infinity,
+              );
+              final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+                context,
+                viewportHeight: constraints.maxHeight,
+                mediaPadding: mediaPadding,
+              );
+              final isDesktop = w > 1000;
+              final isTablet = w > 600 && w <= 1000;
+              final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
 
-            filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
+              int countMeminjamkan = 0;
+              int unitMeminjamkan = 0;
+              int countDipinjamkan = 0;
+              int unitDipinjamkan = 0;
 
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final w = constraints.maxWidth;
-                final isDesktop = w > 1000;
-                final isTablet = w > 600 && w <= 1000;
-                final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
-
-                int countMeminjamkan = 0;
-                int unitMeminjamkan = 0;
-                int countDipinjamkan = 0;
-                int unitDipinjamkan = 0;
-
-                for (final item in filteredList) {
-                  if (item.tipe == TipePinjamBarang.meminjamkan) {
-                    countMeminjamkan++;
-                    unitMeminjamkan += item.kuantitas;
-                  } else {
-                    countDipinjamkan++;
-                    unitDipinjamkan += item.kuantitas;
-                  }
+              for (final item in filteredList) {
+                if (item.tipe == TipePinjamBarang.meminjamkan) {
+                  countMeminjamkan++;
+                  unitMeminjamkan += item.kuantitas;
+                } else {
+                  countDipinjamkan++;
+                  unitDipinjamkan += item.kuantitas;
                 }
+              }
 
-                final Map<String, List<PinjamBarangModel>> groupedData = {};
-                for (final item in filteredList) {
-                  final dateKey =
-                      '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
-                  groupedData.putIfAbsent(dateKey, () => []).add(item);
-                }
+              final Map<String, List<PinjamBarangModel>> groupedData = {};
+              for (final item in filteredList) {
+                final dateKey =
+                    '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
+                groupedData.putIfAbsent(dateKey, () => []).add(item);
+              }
 
-                Widget buildGroupCard({
-                  required String heading,
-                  required List<PinjamBarangModel> items,
-                }) {
-                  return SliverToBoxAdapter(
+              Widget buildGroupCard({
+                required String heading,
+                required List<PinjamBarangModel> items,
+              }) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
+                  child: Card.filled(
+                    margin: EdgeInsets.zero,
+                    color: rootColorScheme.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
-                      child: Card.filled(
-                        margin: EdgeInsets.zero,
-                        color: rootColorScheme.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Padding(
-                          padding: const EdgeInsets.all(7),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
-                                child: Text(
-                                  heading,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: rootColorScheme.onSurfaceVariant,
-                                  ),
-                                ),
+                      padding: const EdgeInsets.all(7),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                            child: Text(
+                              heading,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: rootColorScheme.onSurfaceVariant,
                               ),
-                              if (crossAxisCount == 1)
-                                for (int i = 0; i < items.length; i++) ...[
-                                  if (i > 0) const SizedBox(height: 8),
-                                  _buildItemCard(context, items[i]),
-                                ]
-                              else
-                                for (
-                                  int rowIndex = 0;
-                                  rowIndex <
-                                      (items.length + crossAxisCount - 1) ~/
-                                          crossAxisCount;
-                                  rowIndex++
-                                ) ...[
-                                  if (rowIndex > 0) const SizedBox(height: 8),
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        int col = 0;
-                                        col < crossAxisCount;
-                                        col++
-                                      ) ...[
-                                        if (col > 0) const SizedBox(width: 8),
-                                        Expanded(
-                                          child:
-                                              (rowIndex * crossAxisCount +
-                                                      col) <
-                                                  items.length
-                                              ? _buildItemCard(
-                                                  context,
-                                                  items[rowIndex *
-                                                          crossAxisCount +
-                                                      col],
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ],
-                            ],
+                            ),
                           ),
-                        ),
+                          if (crossAxisCount == 1)
+                            for (int i = 0; i < items.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _buildItemCard(context, items[i]),
+                            ]
+                          else
+                            for (
+                              int rowIndex = 0;
+                              rowIndex <
+                                  (items.length + crossAxisCount - 1) ~/
+                                      crossAxisCount;
+                              rowIndex++
+                            ) ...[
+                              if (rowIndex > 0) const SizedBox(height: 8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (
+                                    int col = 0;
+                                    col < crossAxisCount;
+                                    col++
+                                  ) ...[
+                                    if (col > 0) const SizedBox(width: 8),
+                                    Expanded(
+                                      child:
+                                          (rowIndex * crossAxisCount + col) <
+                                              items.length
+                                          ? _buildItemCard(
+                                              context,
+                                              items[rowIndex * crossAxisCount +
+                                                  col],
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                        ],
                       ),
                     ),
-                  );
-                }
+                  ),
+                );
+              }
 
-                return CustomScrollView(
-                  slivers: [
-                      if (carryOverList.isNotEmpty)
-                        buildGroupCard(
-                          heading: 'Belum Dikembalikan (Bulan Sebelumnya)',
-                          items: carryOverList,
-                        ),
-                      for (final entry in groupedData.entries)
-                        buildGroupCard(
-                          heading: _formatHeadingTanggal(
-                            entry.value.first.waktu,
-                          ),
-                          items: entry.value,
-                        ),
-                      if (filteredList.isNotEmpty)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card(
-                              clipBehavior: Clip.antiAlias,
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const AnalisaPinjamScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16.0),
-                                  child: Column(
-                                    children: [
-                                      const Text(
-                                        'Ringkasan Pinjam Barang',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
+              return CustomScrollView(
+                physics: CollapsingSliverAppBar.physicsFor(context),
+                slivers: [
+                  sliverAppBar,
+                  SliverSafeArea(
+                    top: false,
+                    sliver: SliverToBoxAdapter(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minBodyHeight),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (carryOverList.isNotEmpty)
+                              buildGroupCard(
+                                heading:
+                                    'Belum Dikembalikan (Bulan Sebelumnya)',
+                                items: carryOverList,
+                              ),
+                            for (final entry in groupedData.entries)
+                              buildGroupCard(
+                                heading: _formatHeadingTanggal(
+                                  entry.value.first.waktu,
+                                ),
+                                items: entry.value,
+                              ),
+                            if (filteredList.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const AnalisaPinjamScreen(),
                                         ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceEvenly,
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16.0),
+                                      child: Column(
                                         children: [
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                const Icon(
-                                                  Icons.arrow_upward,
-                                                  color: Colors.orange,
-                                                ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  '$countMeminjamkan Meminjamkan',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  '$unitMeminjamkan barang',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                              ],
+                                          const Text(
+                                            'Ringkasan Pinjam Barang',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                const Icon(
-                                                  Icons.arrow_downward,
-                                                  color: Colors.blue,
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceEvenly,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.arrow_upward,
+                                                      color: Colors.orange,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countMeminjamkan Meminjamkan',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '$unitMeminjamkan barang',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  '$countDipinjamkan Dipinjamkan',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.arrow_downward,
+                                                      color: Colors.blue,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countDipinjamkan Dipinjamkan',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '$unitDipinjamkan barang',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                Text(
-                                                  '$unitDipinjamkan barang',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (hasActiveFilter)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.search_off_rounded,
-                                      size: 36,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Tidak ada catatan yang cocok',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Coba ubah atau hapus filter yang sedang aktif.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
+                              )
+                            else if (hasActiveFilter)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
                                 ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (isCurrentMonth && DateTime.now().day == 1)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              clipBehavior: Clip.antiAlias,
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const CapaianBulanLaluScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20.0),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.celebration_rounded,
-                                        size: 36,
-                                        color: rootColorScheme.primary,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      const Text(
-                                        'Telah Masuk Bulan Baru',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Belum ada catatan pinjam barang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.search_off_rounded,
+                                          size: 36,
                                           color:
                                               rootColorScheme.onSurfaceVariant,
                                         ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Row(
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Tidak ada catatan yang cocok',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Coba ubah atau hapus filter yang sedang aktif.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (isCurrentMonth && DateTime.now().day == 1)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const CapaianBulanLaluScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20.0),
+                                      child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(
-                                            'Lihat Capaian Bulan Lalu',
+                                          Icon(
+                                            Icons.celebration_rounded,
+                                            size: 36,
+                                            color: rootColorScheme.primary,
+                                          ),
+                                          const SizedBox(height: 10),
+                                          const Text(
+                                            'Telah Masuk Bulan Baru',
+                                            textAlign: TextAlign.center,
                                             style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: rootColorScheme.primary,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            Icons.arrow_forward_rounded,
-                                            size: 16,
-                                            color: rootColorScheme.primary,
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Belum ada catatan pinjam barang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: rootColorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Lihat Capaian Bulan Lalu',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      rootColorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 16,
+                                                color: rootColorScheme.primary,
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.handshake_outlined,
+                                          size: 36,
+                                          color:
+                                              rootColorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Belum ada catatan pinjam barang',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Tambahkan catatan baru melalui tombol + di bawah.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                        )
-                      else
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.handshake_outlined,
-                                      size: 36,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Belum ada catatan pinjam barang',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Tambahkan catatan baru melalui tombol + di bawah.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                          ],
                         ),
-                  ],
-                );
-              },
-            );
-          },
-        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
       floatingActionButton: Padding(
         padding: EdgeInsets.only(
@@ -653,9 +675,9 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                         height: 56,
                         child: Icon(
                           Icons.arrow_back_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -697,9 +719,9 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                               ? Theme.of(context).colorScheme.primary
                               : (isBulanBeku
                                     ? Colors.blueGrey
-                                    : Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant),
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                         ),
                         const SizedBox(width: 12),
                         Text(
@@ -733,9 +755,9 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                           Icon(
                             Icons.calendar_month_rounded,
                             size: 20,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -743,9 +765,9 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSecondaryContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSecondaryContainer,
                             ),
                           ),
                         ],
@@ -759,9 +781,8 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                 Tooltip(
                   message: 'Filter',
                   child: Material(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.12),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -771,9 +792,8 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                       height: 56,
                       child: Icon(
                         Icons.filter_alt_rounded,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.38),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.38),
                       ),
                     ),
                   ),
@@ -859,9 +879,9 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                           backgroundColor: Colors.orange.shade700,
                           child: Icon(
                             Icons.filter_alt_rounded,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onTertiaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onTertiaryContainer,
                           ),
                         ),
                       ),
@@ -885,9 +905,9 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
                         height: 56,
                         child: Icon(
                           Icons.filter_alt_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -1432,14 +1452,8 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
 
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final minDate = DateTime(
-      item.waktu.year,
-      item.waktu.month,
-      item.waktu.day,
-    );
-    final maxDate = minDate.isAfter(DateTime(2100))
-        ? minDate
-        : DateTime(2100);
+    final minDate = DateTime(item.waktu.year, item.waktu.month, item.waktu.day);
+    final maxDate = minDate.isAfter(DateTime(2100)) ? minDate : DateTime(2100);
     final initialDate = today.isBefore(minDate)
         ? minDate
         : (today.isAfter(maxDate) ? maxDate : today);
@@ -1544,178 +1558,184 @@ class _PinjamScreenState extends ConsumerState<PinjamScreen> {
         controllers: [keywordCtrl],
         child: StatefulBuilder(
           builder: (context, setStateDialog) {
-          bool hasInput() {
-            return keywordCtrl.text.trim().isNotEmpty ||
-                selectedNama != null ||
-                selectedTipe != null ||
-                selectedStatus != null;
-          }
-
-          bool hasChanged() {
-            return keywordCtrl.text != initialKeyword ||
-                selectedNama != initialNama ||
-                selectedTipe != initialTipe ||
-                selectedStatus != initialStatus;
-          }
-
-          Future<void> prosesBatal() async {
-            if (hasChanged()) {
-              final confirm = await showDialog<bool>(
-                context: dialogContext,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Batalkan Perubahan?'),
-                  content: const Text(
-                    'Anda memiliki perubahan filter yang belum diterapkan. Buang perubahan?',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, false),
-                      child: const Text('Lanjut Edit'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(ctx, true),
-                      child: const Text('Buang'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirm == true && dialogContext.mounted) {
-                Navigator.pop(dialogContext);
-              }
-            } else {
-              Navigator.pop(dialogContext);
+            bool hasInput() {
+              return keywordCtrl.text.trim().isNotEmpty ||
+                  selectedNama != null ||
+                  selectedTipe != null ||
+                  selectedStatus != null;
             }
-          }
 
-          return PopScope<void>(
-            canPop: !hasChanged(),
-            onPopInvokedWithResult: (bool didPop, void result) async {
-              if (didPop) return;
-              await prosesBatal();
-            },
-            child: AlertDialog(
-              title: const Text('Filter Pinjam Barang'),
-              content: SizedBox(
-                width: 400,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DropdownButtonFormField<TipePinjamBarang>(
-                        initialValue: selectedTipe,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Jenis Peminjaman',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: TipePinjamBarang.dipinjamkan,
-                            child: Text('Saya Dipinjamkan'),
-                          ),
-                          DropdownMenuItem(
-                            value: TipePinjamBarang.meminjamkan,
-                            child: Text('Saya Meminjamkan'),
-                          ),
-                        ],
-                        onChanged: (val) =>
-                            setStateDialog(() => selectedTipe = val),
+            bool hasChanged() {
+              return keywordCtrl.text != initialKeyword ||
+                  selectedNama != initialNama ||
+                  selectedTipe != initialTipe ||
+                  selectedStatus != initialStatus;
+            }
+
+            Future<void> prosesBatal() async {
+              if (hasChanged()) {
+                final confirm = await showDialog<bool>(
+                  context: dialogContext,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Batalkan Perubahan?'),
+                    content: const Text(
+                      'Anda memiliki perubahan filter yang belum diterapkan. Buang perubahan?',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Lanjut Edit'),
                       ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<bool>(
-                        initialValue: selectedStatus,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Status Pengembalian',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: false,
-                            child: Text('Belum Dikembalikan'),
-                          ),
-                          DropdownMenuItem(
-                            value: true,
-                            child: Text('Sudah Dikembalikan'),
-                          ),
-                        ],
-                        onChanged: (val) =>
-                            setStateDialog(() => selectedStatus = val),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedNama,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Nama Pihak',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: daftarNama
-                            .map(
-                              (nama) => DropdownMenuItem<String>(
-                                value: nama,
-                                child: Text(
-                                  nama,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) =>
-                            setStateDialog(() => selectedNama = val),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: keywordCtrl,
-                        maxLength: 64,
-                        decoration: const InputDecoration(
-                          labelText: 'Barang/catatan',
-                          prefixIcon: Icon(Icons.search),
-                          border: OutlineInputBorder(),
-                        ),
-                        onChanged: (_) => setStateDialog(() {}),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Buang'),
                       ),
                     ],
                   ),
+                );
+                if (confirm == true && dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+              } else {
+                Navigator.pop(dialogContext);
+              }
+            }
+
+            return PopScope<void>(
+              canPop: !hasChanged(),
+              onPopInvokedWithResult: (bool didPop, void result) async {
+                if (didPop) return;
+                await prosesBatal();
+              },
+              child: AlertDialog(
+                title: const Text('Filter Pinjam Barang'),
+                content: SizedBox(
+                  width: 400,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DropdownButtonFormField<TipePinjamBarang>(
+                          initialValue: selectedTipe,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Jenis Peminjaman',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: TipePinjamBarang.dipinjamkan,
+                              child: Text('Saya Dipinjamkan'),
+                            ),
+                            DropdownMenuItem(
+                              value: TipePinjamBarang.meminjamkan,
+                              child: Text('Saya Meminjamkan'),
+                            ),
+                          ],
+                          onChanged: (val) =>
+                              setStateDialog(() => selectedTipe = val),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<bool>(
+                          initialValue: selectedStatus,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Status Pengembalian',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: false,
+                              child: Text('Belum Dikembalikan'),
+                            ),
+                            DropdownMenuItem(
+                              value: true,
+                              child: Text('Sudah Dikembalikan'),
+                            ),
+                          ],
+                          onChanged: (val) =>
+                              setStateDialog(() => selectedStatus = val),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedNama,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Nama Pihak',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: daftarNama
+                              .map(
+                                (nama) => DropdownMenuItem<String>(
+                                  value: nama,
+                                  child: Text(
+                                    nama,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) =>
+                              setStateDialog(() => selectedNama = val),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: keywordCtrl,
+                          maxLength: 64,
+                          decoration: const InputDecoration(
+                            labelText: 'Barang/catatan',
+                            prefixIcon: Icon(Icons.search),
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setStateDialog(() {}),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
+                actions: [
+                  TextButton(
+                    onPressed: prosesBatal,
+                    child: const Text('Batal'),
+                  ),
+                  FilledButton(
+                    onPressed: hasInput()
+                        ? () {
+                            final keyword = keywordCtrl.text.trim();
+                            ref
+                                    .read(
+                                      pinjamFilterKataKunciProvider.notifier,
+                                    )
+                                    .state =
+                                keyword;
+                            ref.read(pinjamFilterNamaProvider.notifier).state =
+                                selectedNama;
+                            ref.read(pinjamFilterTipeProvider.notifier).state =
+                                selectedTipe;
+                            ref
+                                    .read(
+                                      pinjamFilterStatusSelesaiProvider
+                                          .notifier,
+                                    )
+                                    .state =
+                                selectedStatus;
+                            ref
+                                    .read(pinjamIsFilterActiveProvider.notifier)
+                                    .state =
+                                keyword.isNotEmpty ||
+                                selectedNama != null ||
+                                selectedTipe != null ||
+                                selectedStatus != null;
+                            Navigator.pop(dialogContext);
+                          }
+                        : null,
+                    child: const Text('Terapkan'),
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(onPressed: prosesBatal, child: const Text('Batal')),
-                FilledButton(
-                  onPressed: hasInput()
-                      ? () {
-                          final keyword = keywordCtrl.text.trim();
-                          ref
-                                  .read(pinjamFilterKataKunciProvider.notifier)
-                                  .state =
-                              keyword;
-                          ref.read(pinjamFilterNamaProvider.notifier).state =
-                              selectedNama;
-                          ref.read(pinjamFilterTipeProvider.notifier).state =
-                              selectedTipe;
-                          ref
-                                  .read(
-                                    pinjamFilterStatusSelesaiProvider.notifier,
-                                  )
-                                  .state =
-                              selectedStatus;
-                          ref
-                                  .read(pinjamIsFilterActiveProvider.notifier)
-                                  .state =
-                              keyword.isNotEmpty ||
-                              selectedNama != null ||
-                              selectedTipe != null ||
-                              selectedStatus != null;
-                          Navigator.pop(dialogContext);
-                        }
-                      : null,
-                  child: const Text('Terapkan'),
-                ),
-              ],
-            ),
-          );
-        },
+            );
+          },
         ),
       ),
     );

@@ -431,13 +431,27 @@ class BackupService {
     );
   }
 
-  Future<void> restoreJsonLokal(String password) async {
+  /// Membuka file picker dan membaca isi file backup terenkripsi (.enc).
+  /// Mengembalikan `null` jika pengguna membatalkan pemilihan file.
+  Future<String?> bacaFileBackupLokal() async {
     final result = await FilePicker.pickFile();
-    if (result == null || result.path == null) return;
+    if (result == null || result.path == null) return null;
 
     final file = File(result.path!);
-    final content = await file.readAsString();
+    final content = (await file.readAsString()).trim();
+    final parts = content.split(':');
+    if (parts.length != 2 || parts[0].isEmpty || parts[1].isEmpty) {
+      throw Exception('Format file backup tidak valid.');
+    }
+    return content;
+  }
+
+  Future<bool> restoreJsonLokal(String password) async {
+    final content = await bacaFileBackupLokal();
+    if (content == null) return false;
+
     await restoreFromEncryptedString(content, password);
+    return true;
   }
 
   // Menghasilkan string JSON terenkripsi

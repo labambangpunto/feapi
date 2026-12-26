@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +15,7 @@ import '../controllers/tukar_uang_controller.dart';
 import '../controllers/theme_provider.dart';
 import '../repositories/database_repository.dart';
 import '../utils/app_typography.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'kelola_akun_screen.dart';
 import 'kelola_data.dart';
 import 'kelola_label_screen.dart';
@@ -146,274 +146,264 @@ class _AturScreenState extends ConsumerState<AturScreen> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Pengaturan',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.appBarHeadingStyle,
-        ),
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isTwoColumns = constraints.maxWidth > 600;
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final mediaPadding = MediaQuery.paddingOf(context);
+          final safeHorizontal = mediaPadding.horizontal;
+          final availableWidth = (constraints.maxWidth - safeHorizontal).clamp(
+            0.0,
+            double.infinity,
+          );
+          final isTwoColumns = availableWidth > 600;
 
-            // --- WIDGET BARIS ATAS: PROFIL ---
-            final profilCard = Card.filled(
-              margin: EdgeInsets.zero,
-              color: Theme.of(context).scaffoldBackgroundColor,
+          // --- WIDGET BARIS ATAS: PROFIL ---
+          final profilCard = Card.filled(
+            margin: EdgeInsets.zero,
+            color: Theme.of(context).scaffoldBackgroundColor,
+            clipBehavior: Clip.antiAlias,
+            child: profilAsync.when(
+              data: (profil) => Stack(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          CircleAvatar(
+                            radius: 40,
+                            backgroundImage:
+                                profil != null && profil['fotoBase64'] != null
+                                ? MemoryImage(
+                                    base64Decode(profil['fotoBase64']),
+                                  )
+                                : null,
+                            child:
+                                profil == null || profil['fotoBase64'] == null
+                                ? const Icon(Icons.person, size: 40)
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            profil?['nama']?.isNotEmpty == true
+                                ? profil!['nama']
+                                : 'Pengguna',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              fontVariations:
+                                  AppTypography.headingFontVariations,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: IconButton(
+                      tooltip: 'Edit Profil',
+                      icon: const Icon(Icons.edit_rounded),
+                      onPressed: () => _editProfil(profil),
+                    ),
+                  ),
+                ],
+              ),
+              loading: () => const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              error: (_, _) => const SizedBox.shrink(),
+            ),
+          );
+
+          // --- DAFTAR CARD KOLOM KIRI ---
+          final listKolomKiri = <Widget>[
+            Card.filled(
+              color: colorScheme.surfaceContainerLow,
               clipBehavior: Clip.antiAlias,
-              child: profilAsync.when(
-                data: (profil) => Stack(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            CircleAvatar(
-                              radius: 40,
-                              backgroundImage:
-                                  profil != null && profil['fotoBase64'] != null
-                                  ? MemoryImage(
-                                      base64Decode(profil['fotoBase64']),
-                                    )
-                                  : null,
-                              child:
-                                  profil == null || profil['fotoBase64'] == null
-                                  ? const Icon(Icons.person, size: 40)
-                                  : null,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              profil?['nama']?.isNotEmpty == true
-                                  ? profil!['nama']
-                                  : 'Pengguna',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                                fontVariations:
-                                    AppTypography.headingFontVariations,
-                              ),
-                            ),
-                          ],
-                        ),
+              child: Center(
+                child: SwitchListTile(
+                  secondary: Icon(isDark ? Icons.dark_mode : Icons.light_mode),
+                  title: const Text('Mode Gelap'),
+                  value: isDark,
+                  onChanged: (value) {
+                    ref.read(themeProvider.notifier).toggleTheme(value);
+                  },
+                ),
+              ),
+            ),
+            Card.filled(
+              color: colorScheme.surfaceContainerLow,
+              clipBehavior: Clip.antiAlias,
+              child: Center(
+                child: ListTile(
+                  leading: const Icon(Icons.account_balance_wallet),
+                  title: const Text('Kelola Akun'),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const KelolaAkunScreen(),
                       ),
-                    ),
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: IconButton(
-                        tooltip: 'Edit Profil',
-                        icon: const Icon(Icons.edit_rounded),
-                        onPressed: () => _editProfil(profil),
+                    );
+                  },
+                ),
+              ),
+            ),
+            Card.filled(
+              color: colorScheme.surfaceContainerLow,
+              clipBehavior: Clip.antiAlias,
+              child: Center(
+                child: ListTile(
+                  leading: const Icon(Icons.label),
+                  title: const Text('Kelola Label'),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const KelolaLabelScreen(),
                       ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
-                loading: () => const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-                error: (_, _) => const SizedBox.shrink(),
               ),
-            );
+            ),
+          ];
 
-            // --- DAFTAR CARD KOLOM KIRI ---
-            final listKolomKiri = <Widget>[
-              Card.filled(
-                color: colorScheme.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: Center(
-                  child: SwitchListTile(
-                    secondary: Icon(
-                      isDark ? Icons.dark_mode : Icons.light_mode,
-                    ),
-                    title: const Text('Mode Gelap'),
-                    value: isDark,
-                    onChanged: (value) {
-                      ref.read(themeProvider.notifier).toggleTheme(value);
-                    },
+          // --- DAFTAR CARD KOLOM KANAN ---
+          final listKolomKanan = <Widget>[
+            Card.filled(
+              color: colorScheme.surfaceContainerLow,
+              clipBehavior: Clip.antiAlias,
+              child: Center(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.storage_rounded,
+                    color: Colors.blue,
                   ),
+                  title: const Text('Kelola Data'),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const KelolaDataScreen(),
+                      ),
+                    );
+                  },
                 ),
               ),
-              Card.filled(
-                color: colorScheme.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: Center(
-                  child: ListTile(
-                    leading: const Icon(Icons.account_balance_wallet),
-                    title: const Text('Kelola Akun'),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const KelolaAkunScreen(),
-                        ),
-                      );
-                    },
-                  ),
+            ),
+            Card.filled(
+              color: colorScheme.surfaceContainerLow,
+              clipBehavior: Clip.antiAlias,
+              child: Center(
+                child: ListTile(
+                  leading: const Icon(Icons.info),
+                  title: const Text('Tentang Aplikasi'),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const TentangAplikasiScreen(),
+                      ),
+                    );
+                  },
                 ),
               ),
-              Card.filled(
-                color: colorScheme.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: Center(
-                  child: ListTile(
-                    leading: const Icon(Icons.label),
-                    title: const Text('Kelola Label'),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const KelolaLabelScreen(),
-                        ),
-                      );
-                    },
+            ),
+            Card.filled(
+              color: colorScheme.surfaceContainerLow,
+              clipBehavior: Clip.antiAlias,
+              child: Center(
+                child: ListTile(
+                  leading: const Icon(Icons.warning, color: Colors.red),
+                  title: const Text(
+                    'RESET SELURUH DATABASE',
+                    style: TextStyle(color: Colors.red),
                   ),
+                  onTap: () => _tampilDialogReset(context, ref),
                 ),
               ),
-            ];
+            ),
+          ];
 
-            // --- DAFTAR CARD KOLOM KANAN ---
-            final listKolomKanan = <Widget>[
-              Card.filled(
-                color: colorScheme.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: Center(
-                  child: ListTile(
-                    leading: const Icon(
-                      Icons.storage_rounded,
-                      color: Colors.blue,
-                    ),
-                    title: const Text('Kelola Data'),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const KelolaDataScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              Card.filled(
-                color: colorScheme.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: Center(
-                  child: ListTile(
-                    leading: const Icon(Icons.info),
-                    title: const Text('Tentang Aplikasi'),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const TentangAplikasiScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              Card.filled(
-                color: colorScheme.surfaceContainerLow,
-                clipBehavior: Clip.antiAlias,
-                child: Center(
-                  child: ListTile(
-                    leading: const Icon(Icons.warning, color: Colors.red),
-                    title: const Text(
-                      'RESET SELURUH DATABASE',
-                      style: TextStyle(color: Colors.red),
-                    ),
-                    onTap: () => _tampilDialogReset(context, ref),
-                  ),
-                ),
-              ),
-            ];
-
-            // --- PENYUSUNAN ITEM GRID ---
-            // Susun berselang-seling saat 2 kolom agar urutan kolom kiri & kanan sesuai
-            final List<Widget> gridItems = [];
-            if (isTwoColumns) {
-              final maxLen = listKolomKiri.length > listKolomKanan.length
-                  ? listKolomKiri.length
-                  : listKolomKanan.length;
-              for (int i = 0; i < maxLen; i++) {
-                gridItems.add(
-                  i < listKolomKiri.length
-                      ? listKolomKiri[i]
-                      : const SizedBox(),
-                );
-                gridItems.add(
-                  i < listKolomKanan.length
-                      ? listKolomKanan[i]
-                      : const SizedBox(),
-                );
-              }
-            } else {
-              gridItems.addAll(listKolomKiri);
-              gridItems.addAll(listKolomKanan);
+          // --- PENYUSUNAN ITEM GRID ---
+          // Susun berselang-seling saat 2 kolom agar urutan kolom kiri & kanan sesuai
+          final List<Widget> gridItems = [];
+          if (isTwoColumns) {
+            final maxLen = listKolomKiri.length > listKolomKanan.length
+                ? listKolomKiri.length
+                : listKolomKanan.length;
+            for (int i = 0; i < maxLen; i++) {
+              gridItems.add(
+                i < listKolomKiri.length ? listKolomKiri[i] : const SizedBox(),
+              );
+              gridItems.add(
+                i < listKolomKanan.length
+                    ? listKolomKanan[i]
+                    : const SizedBox(),
+              );
             }
+          } else {
+            gridItems.addAll(listKolomKiri);
+            gridItems.addAll(listKolomKanan);
+          }
 
-            final isDesktopPlatform =
-                Platform.isWindows || Platform.isLinux || Platform.isMacOS;
-            const double minDesktopWidth =
-                650.0; // Batas lebar minimum absolut di desktop
+          final double minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+            context,
+            viewportHeight: constraints.maxHeight,
+            mediaPadding: mediaPadding,
+          );
 
-            // Menghitung lebar konten agar tidak pernah kurang dari minDesktopWidth di desktop
-            final double contentWidth = isDesktopPlatform
-                ? (constraints.maxWidth < minDesktopWidth
-                      ? minDesktopWidth
-                      : constraints.maxWidth)
-                : constraints.maxWidth;
+          return CustomScrollView(
+            physics: CollapsingSliverAppBar.physicsFor(context),
+            slivers: [
+              const CollapsingSliverAppBar(title: 'Pengaturan'),
+              SliverSafeArea(
+                top: false,
+                sliver: SliverToBoxAdapter(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minBodyHeight),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 700),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Baris 1: Profil
+                              profilCard,
+                              const SizedBox(height: 16),
 
-            return SingleChildScrollView(
-              scrollDirection: Axis.vertical,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: isDesktopPlatform
-                    ? const AlwaysScrollableScrollPhysics()
-                    : const NeverScrollableScrollPhysics(),
-                child: SizedBox(
-                  width: contentWidth,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16.0),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1000),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Baris 1: Profil
-                            profilCard,
-                            const SizedBox(height: 16),
-
-                            // Baris 2: Grid Menu dengan tinggi seragam (76px)
-                            GridView.count(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              crossAxisCount: isTwoColumns ? 2 : 1,
-                              mainAxisExtent: 76,
-                              crossAxisSpacing: 12,
-                              mainAxisSpacing: 8,
-                              children: gridItems,
-                            ),
-                          ],
+                              // Baris 2: Grid Menu dengan tinggi seragam (76px)
+                              GridView.count(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                crossAxisCount: isTwoColumns ? 2 : 1,
+                                mainAxisExtent: 76,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 8,
+                                children: gridItems,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     ); // Penutup Scaffold
   }

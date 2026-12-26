@@ -6,10 +6,10 @@ import '../controllers/akun_controller.dart';
 import '../controllers/tukar_uang_controller.dart';
 import '../models/akun_model.dart';
 import '../models/tukar_uang_model.dart';
-import '../utils/app_typography.dart';
 import '../utils/currency_format.dart';
 import '../utils/dialog_controller_scope.dart';
 import '../utils/monthly_freeze_guard.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'analisa_tukar_screen.dart';
 import 'capaian_bulan_lalu_screen.dart';
 import 'form_tukar_uang.dart';
@@ -122,12 +122,11 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
     final nowMonth = DateTime(DateTime.now().year, DateTime.now().month);
     final selectedMonthKey = DateTime(selectedMonth.year, selectedMonth.month);
     final isCurrentMonth = selectedMonthKey == nowMonth;
-    final availableMonths =
-        {
-          nowMonth,
-          selectedMonthKey,
-          ...allItems.map((e) => DateTime(e.waktu.year, e.waktu.month)),
-        }.toList()..sort((a, b) => b.compareTo(a));
+    final availableMonths = {
+      nowMonth,
+      selectedMonthKey,
+      ...allItems.map((e) => DateTime(e.waktu.year, e.waktu.month)),
+    }.toList()..sort((a, b) => b.compareTo(a));
     final displayMonth =
         '${_bulanShortMap[selectedMonthKey.month]} ${selectedMonthKey.year}';
     final appBarTitle = 'Tukar Uang $displayMonth';
@@ -138,441 +137,490 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
     );
     final hasActiveFilter = isFilterActive;
 
+    final sliverAppBar = CollapsingSliverAppBar(
+      title: appBarTitle,
+      expandedTitle: 'Tukar Uang',
+      subtitle: hasActiveFilter ? 'Filter aktif' : null,
+      subtitleColor: rootColorScheme.primary,
+    );
+
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              appBarTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.appBarHeadingStyle,
+      body: state.when(
+        loading: () => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (hasActiveFilter)
-              Text(
-                'Filter aktif',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: rootColorScheme.primary,
-                ),
-              ),
           ],
         ),
-      ),
-      body: SafeArea(
-        child: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, stack) => Center(child: Text('Error: $err')),
-          data: (listData) {
-            var filteredList = listData
-                .where(
-                  (e) =>
-                      e.waktu.year == selectedMonthKey.year &&
-                      e.waktu.month == selectedMonthKey.month,
-                )
-                .toList();
+        error: (err, stack) => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('Error: $err')),
+            ),
+          ],
+        ),
+        data: (listData) {
+          var filteredList = listData
+              .where(
+                (e) =>
+                    e.waktu.year == selectedMonthKey.year &&
+                    e.waktu.month == selectedMonthKey.month,
+              )
+              .toList();
 
-            if (isFilterActive) {
-              if (filterPelaku != null) {
-                filteredList = filteredList
-                    .where((e) => e.pelaku == filterPelaku)
-                    .toList();
-              }
-              if (filterAkunId != null) {
-                filteredList = filteredList
-                    .where(
-                      (e) =>
-                          e.akunDiberikanId == filterAkunId ||
-                          e.akunDiterimaId == filterAkunId,
-                    )
-                    .toList();
-              }
-              if (filterNamaPihak != null && filterNamaPihak.isNotEmpty) {
-                final targetNama = filterNamaPihak.trim().toLowerCase();
-                filteredList = filteredList
-                    .where(
-                      (e) => e.pihakTerkait.trim().toLowerCase() == targetNama,
-                    )
-                    .toList();
-              }
-              if (filterKataKunci.isNotEmpty) {
-                final query = filterKataKunci.toLowerCase();
-                filteredList = filteredList
-                    .where((e) => e.catatan.toLowerCase().contains(query))
-                    .toList();
-              }
+          if (isFilterActive) {
+            if (filterPelaku != null) {
+              filteredList = filteredList
+                  .where((e) => e.pelaku == filterPelaku)
+                  .toList();
             }
+            if (filterAkunId != null) {
+              filteredList = filteredList
+                  .where(
+                    (e) =>
+                        e.akunDiberikanId == filterAkunId ||
+                        e.akunDiterimaId == filterAkunId,
+                  )
+                  .toList();
+            }
+            if (filterNamaPihak != null && filterNamaPihak.isNotEmpty) {
+              final targetNama = filterNamaPihak.trim().toLowerCase();
+              filteredList = filteredList
+                  .where(
+                    (e) => e.pihakTerkait.trim().toLowerCase() == targetNama,
+                  )
+                  .toList();
+            }
+            if (filterKataKunci.isNotEmpty) {
+              final query = filterKataKunci.toLowerCase();
+              filteredList = filteredList
+                  .where((e) => e.catatan.toLowerCase().contains(query))
+                  .toList();
+            }
+          }
 
-            filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
+          filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
 
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final w = constraints.maxWidth;
-                final isDesktop = w > 1000;
-                final isTablet = w > 600 && w <= 1000;
-                final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final mediaPadding = MediaQuery.paddingOf(context);
+              final w = (constraints.maxWidth - mediaPadding.horizontal).clamp(
+                0.0,
+                double.infinity,
+              );
+              final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+                context,
+                viewportHeight: constraints.maxHeight,
+                mediaPadding: mediaPadding,
+              );
+              final isDesktop = w > 1000;
+              final isTablet = w > 600 && w <= 1000;
+              final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
 
-                int countSaya = 0;
-                double totalSaya = 0;
-                int countOrangLain = 0;
-                double totalOrangLain = 0;
+              int countSaya = 0;
+              double totalSaya = 0;
+              int countOrangLain = 0;
+              double totalOrangLain = 0;
 
-                for (final item in filteredList) {
-                  if (item.pelaku == PelakuTukarUang.sayaMenukar) {
-                    countSaya++;
-                    totalSaya += item.nominal;
-                  } else {
-                    countOrangLain++;
-                    totalOrangLain += item.nominal;
-                  }
+              for (final item in filteredList) {
+                if (item.pelaku == PelakuTukarUang.sayaMenukar) {
+                  countSaya++;
+                  totalSaya += item.nominal;
+                } else {
+                  countOrangLain++;
+                  totalOrangLain += item.nominal;
                 }
+              }
 
-                final Map<String, List<TukarUangModel>> groupedData = {};
-                for (final item in filteredList) {
-                  final dateKey =
-                      '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
-                  groupedData.putIfAbsent(dateKey, () => []).add(item);
-                }
+              final Map<String, List<TukarUangModel>> groupedData = {};
+              for (final item in filteredList) {
+                final dateKey =
+                    '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
+                groupedData.putIfAbsent(dateKey, () => []).add(item);
+              }
 
-                return CustomScrollView(
-                  slivers: [
-                      for (final entry in groupedData.entries)
-                        // Card Pembungkus Catatan Tukar Uang dalam Satu Hari
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
-                            child: Card.filled(
-                              margin: EdgeInsets.zero,
-                              color: rootColorScheme.surfaceContainerLow,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Padding(
-                                padding: const EdgeInsets.all(7),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        4,
-                                        2,
-                                        4,
-                                        8,
-                                      ),
-                                      child: Text(
-                                        _formatHeadingTanggal(
-                                          entry.value.first.waktu,
+              return CustomScrollView(
+                physics: CollapsingSliverAppBar.physicsFor(context),
+                slivers: [
+                  sliverAppBar,
+                  SliverSafeArea(
+                    top: false,
+                    sliver: SliverToBoxAdapter(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minBodyHeight),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final entry in groupedData.entries)
+                              // Card Pembungkus Catatan Tukar Uang dalam Satu Hari
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
+                                child: Card.filled(
+                                  margin: EdgeInsets.zero,
+                                  color: rootColorScheme.surfaceContainerLow,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(7),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            4,
+                                            2,
+                                            4,
+                                            8,
+                                          ),
+                                          child: Text(
+                                            _formatHeadingTanggal(
+                                              entry.value.first.waktu,
+                                            ),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                              color: rootColorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
                                         ),
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 13,
+                                        for (
+                                          int rowIndex = 0;
+                                          rowIndex <
+                                              (entry.value.length +
+                                                      crossAxisCount -
+                                                      1) ~/
+                                                  crossAxisCount;
+                                          rowIndex++
+                                        ) ...[
+                                          if (rowIndex > 0)
+                                            const SizedBox(height: 8),
+                                          Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              for (
+                                                int c = 0;
+                                                c < crossAxisCount;
+                                                c++
+                                              ) ...[
+                                                if (c > 0)
+                                                  const SizedBox(width: 8),
+                                                Expanded(
+                                                  child:
+                                                      (rowIndex * crossAxisCount +
+                                                              c) <
+                                                          entry.value.length
+                                                      ? _buildItemCard(
+                                                          context,
+                                                          entry.value[rowIndex *
+                                                                  crossAxisCount +
+                                                              c],
+                                                          akunList,
+                                                        )
+                                                      : const SizedBox.shrink(),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (filteredList.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const AnalisaTukarScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16.0),
+                                      child: Column(
+                                        children: [
+                                          const Text(
+                                            'Ringkasan Tukar Uang',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceEvenly,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.swap_horiz_rounded,
+                                                      color: Colors.indigo,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countSaya Saya Menukar',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      totalSaya.toIdr(),
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons
+                                                          .currency_exchange_rounded,
+                                                      color: Colors.green,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countOrangLain Orang Lain',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      totalOrangLain.toIdr(),
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (hasActiveFilter)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.search_off_rounded,
+                                          size: 36,
                                           color:
                                               rootColorScheme.onSurfaceVariant,
                                         ),
-                                      ),
-                                    ),
-                                    for (
-                                      int rowIndex = 0;
-                                      rowIndex <
-                                          (entry.value.length +
-                                                  crossAxisCount -
-                                                  1) ~/
-                                              crossAxisCount;
-                                      rowIndex++
-                                    ) ...[
-                                      if (rowIndex > 0)
-                                        const SizedBox(height: 8),
-                                      Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          for (
-                                            int c = 0;
-                                            c < crossAxisCount;
-                                            c++
-                                          ) ...[
-                                            if (c > 0)
-                                              const SizedBox(width: 8),
-                                            Expanded(
-                                              child:
-                                                  (rowIndex * crossAxisCount +
-                                                          c) <
-                                                      entry.value.length
-                                                  ? _buildItemCard(
-                                                      context,
-                                                      entry.value[rowIndex *
-                                                              crossAxisCount +
-                                                          c],
-                                                      akunList,
-                                                    )
-                                                  : const SizedBox.shrink(),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    if (filteredList.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
-                          child: Card(
-                            clipBehavior: Clip.antiAlias,
-                            color: rootColorScheme.surfaceContainerHighest,
-                            child: InkWell(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => const AnalisaTukarScreen(),
-                                  ),
-                                );
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: Column(
-                                  children: [
-                                    const Text(
-                                      'Ringkasan Tukar Uang',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceEvenly,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            children: [
-                                              const Icon(
-                                                Icons.swap_horiz_rounded,
-                                                color: Colors.indigo,
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                '$countSaya Saya Menukar',
-                                                textAlign: TextAlign.center,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              Text(
-                                                totalSaya.toIdr(),
-                                                textAlign: TextAlign.center,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color: Colors.grey,
-                                                ),
-                                              ),
-                                            ],
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Tidak ada catatan yang cocok',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Column(
-                                            children: [
-                                              const Icon(
-                                                Icons.currency_exchange_rounded,
-                                                color: Colors.green,
-                                              ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                '$countOrangLain Orang Lain',
-                                                textAlign: TextAlign.center,
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              Text(
-                                                totalOrangLain.toIdr(),
-                                                textAlign: TextAlign.center,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  color: Colors.grey,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    else if (hasActiveFilter)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
-                          child: Card.filled(
-                            color: rootColorScheme.surfaceContainerHighest,
-                            child: Padding(
-                              padding: const EdgeInsets.all(20.0),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.search_off_rounded,
-                                    size: 36,
-                                    color: rootColorScheme.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  const Text(
-                                    'Tidak ada catatan yang cocok',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Coba ubah atau hapus filter yang sedang aktif.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    else if (isCurrentMonth && DateTime.now().day == 1)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
-                          child: Card.filled(
-                            clipBehavior: Clip.antiAlias,
-                            color: rootColorScheme.surfaceContainerHighest,
-                            child: InkWell(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        const CapaianBulanLaluScreen(),
-                                  ),
-                                );
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.celebration_rounded,
-                                      size: 36,
-                                      color: rootColorScheme.primary,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Telah Masuk Bulan Baru',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Belum ada catatan tukar uang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
+                                        const SizedBox(height: 4),
                                         Text(
-                                          'Lihat Capaian Bulan Lalu',
+                                          'Coba ubah atau hapus filter yang sedang aktif.',
+                                          textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 12.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: rootColorScheme.primary,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
                                           ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(
-                                          Icons.arrow_forward_rounded,
-                                          size: 16,
-                                          color: rootColorScheme.primary,
                                         ),
                                       ],
                                     ),
-                                  ],
+                                  ),
+                                ),
+                              )
+                            else if (isCurrentMonth && DateTime.now().day == 1)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const CapaianBulanLaluScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20.0),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.celebration_rounded,
+                                            size: 36,
+                                            color: rootColorScheme.primary,
+                                          ),
+                                          const SizedBox(height: 10),
+                                          const Text(
+                                            'Telah Masuk Bulan Baru',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Belum ada catatan tukar uang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: rootColorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Lihat Capaian Bulan Lalu',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      rootColorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 16,
+                                                color: rootColorScheme.primary,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.currency_exchange_rounded,
+                                          size: 36,
+                                          color:
+                                              rootColorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Belum ada catatan tukar uang',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Tambahkan catatan baru melalui tombol + di bawah.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 104),
-                          child: Card.filled(
-                            color: rootColorScheme.surfaceContainerHighest,
-                            child: Padding(
-                              padding: const EdgeInsets.all(20.0),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.currency_exchange_rounded,
-                                    size: 36,
-                                    color: rootColorScheme.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  const Text(
-                                    'Belum ada catatan tukar uang',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Tambahkan catatan baru melalui tombol + di bawah.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
+                          ],
                         ),
                       ),
-                  ],
-                );
-              },
-            );
-          },
-        ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -604,9 +652,9 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                         height: 56,
                         child: Icon(
                           Icons.arrow_back_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -648,9 +696,9 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                               ? Theme.of(context).colorScheme.primary
                               : (isBulanBeku
                                     ? Colors.blueGrey
-                                    : Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant),
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                         ),
                         const SizedBox(width: 12),
                         Text(
@@ -684,9 +732,9 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                           Icon(
                             Icons.calendar_month_rounded,
                             size: 20,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -694,9 +742,9 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSecondaryContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSecondaryContainer,
                             ),
                           ),
                         ],
@@ -710,9 +758,8 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                 Tooltip(
                   message: 'Filter',
                   child: Material(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.12),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -722,9 +769,8 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                       height: 56,
                       child: Icon(
                         Icons.filter_alt_rounded,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.38),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.38),
                       ),
                     ),
                   ),
@@ -806,9 +852,9 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                           backgroundColor: Colors.orange.shade700,
                           child: Icon(
                             Icons.filter_alt_rounded,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onTertiaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onTertiaryContainer,
                           ),
                         ),
                       ),
@@ -832,9 +878,9 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                         height: 56,
                         child: Icon(
                           Icons.filter_alt_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -1325,7 +1371,8 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
               }
             }
 
-            final validAkunId = sortedAkunList.any((a) => a.id == selectedAkunId)
+            final validAkunId =
+                sortedAkunList.any((a) => a.id == selectedAkunId)
                 ? selectedAkunId
                 : null;
 
@@ -1423,7 +1470,10 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                   ),
                 ),
                 actions: [
-                  TextButton(onPressed: prosesBatal, child: const Text('Batal')),
+                  TextButton(
+                    onPressed: prosesBatal,
+                    child: const Text('Batal'),
+                  ),
                   FilledButton(
                     onPressed: hasInput()
                         ? () {
@@ -1432,9 +1482,7 @@ class _TukarUangScreenState extends ConsumerState<TukarUangScreen> {
                                     .read(tukarFilterKataKunciProvider.notifier)
                                     .state =
                                 keyword;
-                            ref
-                                    .read(tukarFilterAkunIdProvider.notifier)
-                                    .state =
+                            ref.read(tukarFilterAkunIdProvider.notifier).state =
                                 selectedAkunId;
                             ref
                                     .read(tukarFilterNamaPihakProvider.notifier)

@@ -318,12 +318,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // NavigationBar punya 5 tujuan: Home, Transaksi, Utang, Pinjam, Lainnya (tanpa Atur, hanya ikon tanpa label)
+      // NavigationBar punya 5 tujuan: Home, Transaksi, Utang, Pinjam, Lainnya (tanpa Atur, dengan label)
       final navBar = tester.widget<NavigationBar>(find.byType(NavigationBar));
       expect(navBar.destinations.length, 5);
       expect(
         navBar.labelBehavior,
-        NavigationDestinationLabelBehavior.alwaysHide,
+        NavigationDestinationLabelBehavior.alwaysShow,
       );
       expect(
         find.descendant(
@@ -332,13 +332,21 @@ void main() {
         ),
         findsNothing,
       );
-      expect(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('Lainnya'),
-        ),
-        findsNothing,
-      );
+      for (final label in const [
+        'Home',
+        'Transaksi',
+        'Utang',
+        'Pinjam',
+        'Lainnya',
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(
         find.descendant(
           of: find.byType(NavigationBar),
@@ -4071,6 +4079,54 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(NavigationBar)).height, greaterThan(0));
+    },
+  );
+
+  testWidgets(
+    'AturScreen menyusutkan Large AppBar menjadi Small AppBar saat digulir dengan transisi judul halus',
+    (WidgetTester tester) async {
+      final repo = _FakeDatabaseRepository();
+      await tester.binding.setSurfaceSize(const Size(412, 915));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseRepositoryProvider.overrideWithValue(repo)],
+          child: const MaterialApp(home: AturScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Kondisi awal (expanded): tinggi AppBar 152, hanya judul besar (32sp) yang tampil
+      expect(tester.getSize(find.byType(AppBar)).height, 152.0);
+      final initialTitles = tester
+          .widgetList<Text>(find.text('Pengaturan'))
+          .toList();
+      expect(initialTitles.length, 1);
+      expect(initialTitles.first.style?.fontSize, 32);
+
+      // Gulir turun penuh: AppBar menyusut menjadi Small AppBar (kToolbarHeight)
+      // dan judul besar menghilang lalu digantikan judul kecil (20sp)
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(AppBar)).height, kToolbarHeight);
+      final collapsedTitles = tester
+          .widgetList<Text>(find.text('Pengaturan'))
+          .toList();
+      expect(collapsedTitles.length, 1);
+      expect(collapsedTitles.first.style?.fontSize, 20);
+
+      // Gulir kembali ke atas: AppBar mengembang lagi ke 152 dan judul besar muncul kembali
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 200));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(AppBar)).height, 152.0);
+      final expandedAgainTitles = tester
+          .widgetList<Text>(find.text('Pengaturan'))
+          .toList();
+      expect(expandedAgainTitles.length, 1);
+      expect(expandedAgainTitles.first.style?.fontSize, 32);
     },
   );
 }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +14,8 @@ import '../controllers/tukar_uang_controller.dart';
 import '../controllers/utang_piutang_controller.dart';
 import '../models/pinjam_barang_model.dart';
 import '../models/titip_barang_model.dart';
+import '../models/transaksi_model.dart';
+import '../models/tukar_uang_model.dart';
 import '../models/utang_piutang_model.dart';
 import '../utils/app_typography.dart';
 import '../utils/currency_format.dart';
@@ -35,8 +38,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  bool _showAllOverdue = false;
-
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -84,6 +85,112 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final monthProgress = (now.day / currentPeriod.daysInMonth).clamp(0.0, 1.0);
     const scopeLabel = 'Bulan Ini';
 
+    final rangeStart = DateTime(now.year, now.month, 1);
+    final rangeEnd = DateTime(now.year, now.month, now.day, 23, 59, 59, 999);
+
+    // 11 seri grafik garis harian (bulan ini: tgl 1 s.d. hari ini)
+    final txMasukPoints = _buildTrendPoints<TransaksiModel>(
+      items: transaksiList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (t) => t.waktu,
+      valueOf: (t) => t.tipe == TipeTransaksi.pemasukan
+          ? (t.nominal * t.kuantitas) + (t.biayaTambahan ?? 0)
+          : 0,
+    );
+    final txKeluarPoints = _buildTrendPoints<TransaksiModel>(
+      items: transaksiList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (t) => t.waktu,
+      valueOf: (t) {
+        if (t.tipe == TipeTransaksi.pengeluaran) {
+          return (t.nominal * t.kuantitas) + (t.biayaTambahan ?? 0);
+        }
+        if (t.tipe == TipeTransaksi.transfer &&
+            t.biayaTambahan != null &&
+            t.biayaTambahan! > 0) {
+          return t.biayaTambahan!;
+        }
+        return 0;
+      },
+    );
+    final txTransferPoints = _buildTrendPoints<TransaksiModel>(
+      items: transaksiList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (t) => t.waktu,
+      valueOf: (t) =>
+          t.tipe == TipeTransaksi.transfer ? (t.nominal * t.kuantitas) : 0,
+    );
+
+    final utangPoints = _buildTrendPoints<UtangPiutangModel>(
+      items: utangList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (u) => u.waktu,
+      valueOf: (u) => u.tipe == TipeUtangPiutang.utang ? u.nominal : 0,
+    );
+    final piutangPoints = _buildTrendPoints<UtangPiutangModel>(
+      items: utangList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (u) => u.waktu,
+      valueOf: (u) => u.tipe == TipeUtangPiutang.piutang ? u.nominal : 0,
+    );
+
+    final pinjamMeminjamkanPoints = _buildTrendPoints<PinjamBarangModel>(
+      items: pinjamList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (p) => p.waktu,
+      valueOf: (p) =>
+          p.tipe == TipePinjamBarang.meminjamkan ? p.kuantitas.toDouble() : 0,
+    );
+    final pinjamDipinjamkanPoints = _buildTrendPoints<PinjamBarangModel>(
+      items: pinjamList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (p) => p.waktu,
+      valueOf: (p) =>
+          p.tipe == TipePinjamBarang.dipinjamkan ? p.kuantitas.toDouble() : 0,
+    );
+
+    final titipBeliPoints = _buildTrendPoints<TitipBarangModel>(
+      items: titipList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (tb) => tb.waktu,
+      valueOf: (tb) =>
+          tb.skenario == SkenarioTitipBarang.titipBeli ? (tb.nominal ?? 0) : 0,
+    );
+    final titipLetakPoints = _buildTrendPoints<TitipBarangModel>(
+      items: titipList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (tb) => tb.waktu,
+      valueOf: (tb) => tb.skenario == SkenarioTitipBarang.titipLetak
+          ? tb.kuantitas.toDouble()
+          : 0,
+    );
+
+    final tukarSayaPoints = _buildTrendPoints<TukarUangModel>(
+      items: tukarList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (tu) => tu.waktu,
+      valueOf: (tu) =>
+          tu.pelaku == PelakuTukarUang.sayaMenukar ? tu.nominal : 0,
+    );
+    final tukarOrangLainPoints = _buildTrendPoints<TukarUangModel>(
+      items: tukarList,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+      waktuOf: (tu) => tu.waktu,
+      valueOf: (tu) =>
+          tu.pelaku == PelakuTukarUang.orangLainMenukar ? tu.nominal : 0,
+    );
+
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -98,100 +205,103 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 840;
+            final isWide = constraints.maxWidth >= 820;
 
             final transaksiCard = _buildTransaksiAnalysisCard(
               context,
               summary,
               todaySummary: todaySummary,
               scopeLabel: scopeLabel,
+              masukPoints: txMasukPoints,
+              keluarPoints: txKeluarPoints,
+              transferPoints: txTransferPoints,
             );
             final utangCard = _buildUtangAnalysisCard(
               context,
               summary,
               scopeLabel: scopeLabel,
+              utangPoints: utangPoints,
+              piutangPoints: piutangPoints,
             );
             final pinjamCard = _buildPinjamAnalysisCard(
               context,
               summary,
               scopeLabel: scopeLabel,
+              meminjamkanPoints: pinjamMeminjamkanPoints,
+              dipinjamkanPoints: pinjamDipinjamkanPoints,
             );
             final titipCard = _buildTitipAnalysisCard(
               context,
               summary,
               scopeLabel: scopeLabel,
+              titipBeliPoints: titipBeliPoints,
+              titipLetakPoints: titipLetakPoints,
             );
             final tukarCard = _buildTukarAnalysisCard(
               context,
               summary,
               scopeLabel: scopeLabel,
+              sayaMenukarPoints: tukarSayaPoints,
+              orangLainPoints: tukarOrangLainPoints,
             );
 
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(0, 15, 0, 16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1120),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // 1. KARTU WAKTU HERO (HARI, TANGGAL, BULAN, TAHUN)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: _buildDateHeroCard(
-                          context: context,
-                          namaHari: namaHari,
-                          currentDay: now.day,
-                          currentPeriod: currentPeriod,
-                          monthProgress: monthProgress,
-                          onOpenPastAchievements: bukaCapaianBulanLalu,
-                          colorScheme: colorScheme,
-                          isDark: isDark,
-                        ),
-                      ),
-                      if (overdueItems.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: _buildOverdueAlertBanner(
-                            context,
-                            overdueItems,
-                          ),
-                        ),
-                      ],
-
-                      // 2. CARD TERPADU TRANSAKSI + RINGKASAN AKUN & LABEL
-                      transaksiCard,
-
-                      // 5. ANALISIS 4 KATEGORI LAINNYA
-                      if (isWide) ...[
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(child: utangCard),
-                              Expanded(child: pinjamCard),
-                            ],
-                          ),
-                        ),
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(child: titipCard),
-                              Expanded(child: tukarCard),
-                            ],
-                          ),
-                        ),
-                      ] else ...[
-                        utangCard,
-                        pinjamCard,
-                        titipCard,
-                        tukarCard,
-                      ],
-                    ],
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 1. KARTU WAKTU HERO (HARI, TANGGAL, BULAN, TAHUN)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: _buildDateHeroCard(
+                      context: context,
+                      namaHari: namaHari,
+                      currentDay: now.day,
+                      currentPeriod: currentPeriod,
+                      monthProgress: monthProgress,
+                      onOpenPastAchievements: bukaCapaianBulanLalu,
+                      colorScheme: colorScheme,
+                      isDark: isDark,
+                    ),
                   ),
-                ),
+                  if (overdueItems.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: _buildOverdueAlertBanner(context, overdueItems),
+                    ),
+                  ],
+
+                  // 2. CARD TERPADU TRANSAKSI + RINGKASAN AKUN & LABEL
+                  transaksiCard,
+
+                  // 5. ANALISIS 4 KATEGORI LAINNYA
+                  if (isWide) ...[
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: utangCard),
+                          Expanded(child: pinjamCard),
+                        ],
+                      ),
+                    ),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: titipCard),
+                          Expanded(child: tukarCard),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    utangCard,
+                    pinjamCard,
+                    titipCard,
+                    tukarCard,
+                  ],
+                ],
               ),
             );
           },
@@ -490,8 +600,70 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   ) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final visibleItems = _showAllOverdue ? items : items.take(3).toList();
-    final hasMore = items.length > 3;
+    final platform = Theme.of(context).platform;
+    final isDesktop =
+        !kIsWeb &&
+        (platform == TargetPlatform.windows ||
+            platform == TargetPlatform.macOS ||
+            platform == TargetPlatform.linux);
+
+    Widget buildItemTile(_OverdueAlertItem item) {
+      return Material(
+        color: colorScheme.surface.withValues(alpha: isDark ? 0.45 : 0.72),
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: item.destinationBuilder),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            child: Row(
+              children: [
+                Icon(item.icon, size: 16, color: Colors.red.shade600),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        item.subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.red.shade700,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -523,100 +695,64 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          for (int i = 0; i < visibleItems.length; i++) ...[
-            if (i > 0) const SizedBox(height: 4),
-            Material(
-              color: colorScheme.surface.withValues(alpha: isDark ? 0.45 : 0.72),
-              borderRadius: BorderRadius.circular(10),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: visibleItems[i].destinationBuilder,
-                    ),
-                  );
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Row(
+          if (!isDesktop)
+            for (int i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: 4),
+              buildItemTile(items[i]),
+            ]
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final w = constraints.maxWidth;
+                final int columns;
+                if (w >= 840) {
+                  columns = 4;
+                } else if (w >= 600) {
+                  columns = 3;
+                } else if (w >= 400) {
+                  columns = 2;
+                } else {
+                  columns = 1;
+                }
+
+                if (columns == 1) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(
-                        visibleItems[i].icon,
-                        size: 16,
-                        color: Colors.red.shade600,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      for (int i = 0; i < items.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 4),
+                        buildItemTile(items[i]),
+                      ],
+                    ],
+                  );
+                }
+
+                final rowCount = (items.length + columns - 1) ~/ columns;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int r = 0; r < rowCount; r++) ...[
+                      if (r > 0) const SizedBox(height: 6),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              visibleItems[i].title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                            for (int c = 0; c < columns; c++) ...[
+                              if (c > 0) const SizedBox(width: 6),
+                              Expanded(
+                                child: (r * columns + c) < items.length
+                                    ? buildItemTile(items[r * columns + c])
+                                    : const SizedBox.shrink(),
                               ),
-                            ),
-                            Text(
-                              visibleItems[i].subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: Colors.red.shade700,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
                     ],
-                  ),
-                ),
-              ),
+                  ],
+                );
+              },
             ),
-          ],
-          if (hasMore) ...[
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.red,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                ),
-                onPressed: () {
-                  setState(() => _showAllOverdue = !_showAllOverdue);
-                },
-                child: Text(
-                  _showAllOverdue
-                      ? 'Sembunyikan'
-                      : 'Lihat semua (${items.length})',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -627,6 +763,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     MonthlyDashboardSummary summary, {
     required MonthlyDashboardSummary todaySummary,
     required String scopeLabel,
+    required List<_SingleTrendPoint> masukPoints,
+    required List<_SingleTrendPoint> keluarPoints,
+    required List<_SingleTrendPoint> transferPoints,
   }) {
     const maxVisibleItems = 4;
     final akunItems = todaySummary.akunSummaries;
@@ -656,6 +795,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ];
 
     final colorScheme = Theme.of(context).colorScheme;
+    final totalMasuk = masukPoints.fold<double>(0, (s, p) => s + p.value);
+    final totalKeluar = keluarPoints.fold<double>(0, (s, p) => s + p.value);
+    final totalTransfer = transferPoints.fold<double>(0, (s, p) => s + p.value);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
@@ -666,67 +808,84 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildCategoryHeader(
-              context,
-              icon: Icons.receipt_long_rounded,
-              color: Colors.blue,
-              title: 'Transaksi',
-              actionTooltip: 'Analisa Transaksi',
-              onTapAction: () {
-                Navigator.push(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildCategoryHeader(
+                context,
+                icon: Icons.receipt_long_rounded,
+                color: Colors.blue,
+                title: 'Transaksi',
+                actionTooltip: 'Analisa Transaksi',
+                onTapAction: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AnalisaTransaksiScreen(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+              _buildFlexibleMetricBoxes(metricBoxes),
+              const SizedBox(height: 16),
+              _SingleTrendLineChart(
+                title: 'Arus Kas Masuk',
+                totalText: totalMasuk.toIdr(),
+                color: Colors.green,
+                points: masukPoints,
+                isCurrency: true,
+              ),
+              const SizedBox(height: 10),
+              _SingleTrendLineChart(
+                title: 'Arus Kas Keluar',
+                totalText: totalKeluar.toIdr(),
+                color: Colors.red,
+                points: keluarPoints,
+                isCurrency: true,
+              ),
+              const SizedBox(height: 10),
+              _SingleTrendLineChart(
+                title: 'Transfer Antarakun',
+                totalText: totalTransfer.toIdr(),
+                color: Colors.blue,
+                points: transferPoints,
+                isCurrency: true,
+              ),
+              const SizedBox(height: 28),
+
+              // Ringkasan Akun (hanya akun yang digunakan hari ini, maksimal 4)
+              if (visibleAkun.isEmpty)
+                _buildEmptyInlineState(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const AnalisaTransaksiScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 14),
-            _buildFlexibleMetricBoxes(metricBoxes),
-            const SizedBox(height: 24),
-            _CashflowLineChart(
-              heading: summary.chartHeading,
-              buckets: summary.cashflowBuckets,
-              emptyMessage:
-                  'Belum ada arus kas pada ${scopeLabel.toLowerCase()}',
-            ),
-            const SizedBox(height: 28),
+                  'Belum ada pergerakan akun hari ini.',
+                )
+              else
+                _buildResponsiveBoxGrid(
+                  boxes: [
+                    for (final item in visibleAkun)
+                      _buildAkunSummaryBox(context, item: item),
+                  ],
+                ),
 
-            // Ringkasan Akun (hanya akun yang digunakan hari ini, maksimal 4)
-            if (visibleAkun.isEmpty)
-              _buildEmptyInlineState(
-                context,
-                'Belum ada pergerakan akun hari ini.',
-              )
-            else
-              _buildResponsiveBoxGrid(
-                boxes: [
-                  for (final item in visibleAkun)
-                    _buildAkunSummaryBox(context, item: item),
-                ],
-              ),
+              const SizedBox(height: 28),
 
-            const SizedBox(height: 28),
-
-            // Ringkasan Label (hanya label yang digunakan hari ini, maksimal 4)
-            if (visibleLabel.isEmpty)
-              _buildEmptyInlineState(
-                context,
-                'Belum ada pergerakan label hari ini.',
-              )
-            else
-              _buildResponsiveBoxGrid(
-                boxes: [
-                  for (final item in visibleLabel)
-                    _buildLabelSummaryBox(context, item: item),
-                ],
-              ),
-          ],
+              // Ringkasan Label (hanya label yang digunakan hari ini, maksimal 4)
+              if (visibleLabel.isEmpty)
+                _buildEmptyInlineState(
+                  context,
+                  'Belum ada pergerakan label hari ini.',
+                )
+              else
+                _buildResponsiveBoxGrid(
+                  boxes: [
+                    for (final item in visibleLabel)
+                      _buildLabelSummaryBox(context, item: item),
+                  ],
+                ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -779,7 +938,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       },
     );
   }
-
 
   Widget _buildResponsiveBoxGrid({required List<Widget> boxes}) {
     return LayoutBuilder(
@@ -947,9 +1105,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     BuildContext context,
     MonthlyDashboardSummary summary, {
     required String scopeLabel,
+    required List<_SingleTrendPoint> utangPoints,
+    required List<_SingleTrendPoint> piutangPoints,
   }) {
     final total = summary.totalUtangPiutangCount;
     final colorScheme = Theme.of(context).colorScheme;
+    final totalUtang = utangPoints.fold<double>(0, (s, p) => s + p.value);
+    final totalPiutang = piutangPoints.fold<double>(0, (s, p) => s + p.value);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
@@ -960,65 +1122,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildCategoryHeader(
-              context,
-              icon: Icons.account_balance_wallet_rounded,
-              color: Colors.orange,
-              title: 'Utang & Piutang',
-              actionTooltip: 'Analisa Utang & Piutang',
-              onTapAction: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AnalisaUtangScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            if (total == 0)
-              _buildEmptyInlineState(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildCategoryHeader(
                 context,
-                'Belum ada catatan utang atau piutang pada ${scopeLabel.toLowerCase()}.',
-              )
-            else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Utang (${summary.jumlahUtang})',
-                      value: summary.totalUtang.toIdr(),
-                      color: Colors.orange,
+                icon: Icons.account_balance_wallet_rounded,
+                color: Colors.orange,
+                title: 'Utang & Piutang',
+                actionTooltip: 'Analisa Utang & Piutang',
+                onTapAction: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AnalisaUtangScreen(),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Piutang (${summary.jumlahPiutang})',
-                      value: summary.totalPiutang.toIdr(),
-                      color: Colors.blue,
-                    ),
-                  ),
-                ],
+                  );
+                },
               ),
-              if (summary.utangPiutangTerlambatCount > 0) ...[
-                const SizedBox(height: 8),
-                Text(
-                  '${summary.utangPiutangTerlambatCount} catatan melewati tenggat waktu',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.red,
-                  ),
+              const SizedBox(height: 12),
+              if (total == 0)
+                _buildEmptyInlineState(
+                  context,
+                  'Belum ada catatan utang atau piutang pada ${scopeLabel.toLowerCase()}.',
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Utang (${summary.jumlahUtang})',
+                        value: summary.totalUtang.toIdr(),
+                        color: Colors.orange,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Piutang (${summary.jumlahPiutang})',
+                        value: summary.totalPiutang.toIdr(),
+                        color: Colors.blue,
+                      ),
+                    ),
+                  ],
                 ),
               ],
+              const SizedBox(height: 14),
+              _SingleTrendLineChart(
+                title: 'Tren Utang',
+                totalText: totalUtang.toIdr(),
+                color: Colors.orange,
+                points: utangPoints,
+                isCurrency: true,
+              ),
+              const SizedBox(height: 10),
+              _SingleTrendLineChart(
+                title: 'Tren Piutang',
+                totalText: totalPiutang.toIdr(),
+                color: Colors.blue,
+                points: piutangPoints,
+                isCurrency: true,
+              ),
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1027,9 +1196,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     BuildContext context,
     MonthlyDashboardSummary summary, {
     required String scopeLabel,
+    required List<_SingleTrendPoint> meminjamkanPoints,
+    required List<_SingleTrendPoint> dipinjamkanPoints,
   }) {
     final total = summary.totalPinjamCount;
     final colorScheme = Theme.of(context).colorScheme;
+    final unitMeminjamkan = meminjamkanPoints
+        .fold<double>(0, (s, p) => s + p.value)
+        .round();
+    final unitDipinjamkan = dipinjamkanPoints
+        .fold<double>(0, (s, p) => s + p.value)
+        .round();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
@@ -1040,56 +1217,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildCategoryHeader(
-              context,
-              icon: Icons.handshake_outlined,
-              color: Colors.deepOrange,
-              title: 'Pinjam Barang',
-              actionTooltip: 'Analisa Pinjam Barang',
-              onTapAction: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const AnalisaPinjamScreen(),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            if (total == 0)
-              _buildEmptyInlineState(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildCategoryHeader(
                 context,
-                'Belum ada catatan pinjam barang pada ${scopeLabel.toLowerCase()}.',
-              )
-            else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Meminjamkan',
-                      value: '${summary.pinjamMeminjamkanCount} catatan',
-                      color: Colors.orange,
+                icon: Icons.handshake_outlined,
+                color: Colors.deepOrange,
+                title: 'Pinjam Barang',
+                actionTooltip: 'Analisa Pinjam Barang',
+                onTapAction: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AnalisaPinjamScreen(),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Dipinjamkan',
-                      value: '${summary.pinjamDipinjamkanCount} catatan',
-                      color: Colors.blue,
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              if (total == 0)
+                _buildEmptyInlineState(
+                  context,
+                  'Belum ada catatan pinjam barang pada ${scopeLabel.toLowerCase()}.',
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Meminjamkan',
+                        value: '${summary.pinjamMeminjamkanCount} catatan',
+                        color: Colors.orange,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Dipinjamkan',
+                        value: '${summary.pinjamDipinjamkanCount} catatan',
+                        color: Colors.blue,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              _SingleTrendLineChart(
+                title: 'Tren Meminjamkan',
+                totalText: '$unitMeminjamkan unit',
+                color: Colors.orange,
+                points: meminjamkanPoints,
+                isCurrency: false,
+              ),
+              const SizedBox(height: 10),
+              _SingleTrendLineChart(
+                title: 'Tren Dipinjamkan',
+                totalText: '$unitDipinjamkan unit',
+                color: Colors.blue,
+                points: dipinjamkanPoints,
+                isCurrency: false,
               ),
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1098,9 +1291,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     BuildContext context,
     MonthlyDashboardSummary summary, {
     required String scopeLabel,
+    required List<_SingleTrendPoint> titipBeliPoints,
+    required List<_SingleTrendPoint> titipLetakPoints,
   }) {
     final total = summary.totalTitipCount;
     final colorScheme = Theme.of(context).colorScheme;
+    final totalNominalBeli = titipBeliPoints.fold<double>(
+      0,
+      (s, p) => s + p.value,
+    );
+    final unitTitipLetak = titipLetakPoints
+        .fold<double>(0, (s, p) => s + p.value)
+        .round();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
@@ -1111,56 +1313,74 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildCategoryHeader(
-              context,
-              icon: Icons.inventory_2_outlined,
-              color: Colors.teal,
-              title: 'Titip Barang',
-              actionTooltip: 'Analisa Titip Barang',
-              onTapAction: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AnalisaTitipScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            if (total == 0)
-              _buildEmptyInlineState(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildCategoryHeader(
                 context,
-                'Belum ada catatan titip barang pada ${scopeLabel.toLowerCase()}.',
-              )
-            else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Titip Beli (${summary.titipBeliCount})',
-                      value: summary.totalNominalTitipBeli > 0
-                          ? summary.totalNominalTitipBeli.toIdr()
-                          : '-',
-                      color: Colors.deepOrange,
+                icon: Icons.inventory_2_outlined,
+                color: Colors.teal,
+                title: 'Titip Barang',
+                actionTooltip: 'Analisa Titip Barang',
+                onTapAction: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AnalisaTitipScreen(),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Titip Letak',
-                      value: '${summary.titipLetakCount} catatan',
-                      color: Colors.teal,
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              if (total == 0)
+                _buildEmptyInlineState(
+                  context,
+                  'Belum ada catatan titip barang pada ${scopeLabel.toLowerCase()}.',
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Titip Beli (${summary.titipBeliCount})',
+                        value: summary.totalNominalTitipBeli > 0
+                            ? summary.totalNominalTitipBeli.toIdr()
+                            : '-',
+                        color: Colors.deepOrange,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Titip Letak',
+                        value: '${summary.titipLetakCount} catatan',
+                        color: Colors.teal,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              _SingleTrendLineChart(
+                title: 'Tren Titip Beli',
+                totalText: totalNominalBeli.toIdr(),
+                color: Colors.deepOrange,
+                points: titipBeliPoints,
+                isCurrency: true,
+              ),
+              const SizedBox(height: 10),
+              _SingleTrendLineChart(
+                title: 'Tren Titip Letak',
+                totalText: '$unitTitipLetak unit',
+                color: Colors.teal,
+                points: titipLetakPoints,
+                isCurrency: false,
               ),
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1169,9 +1389,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     BuildContext context,
     MonthlyDashboardSummary summary, {
     required String scopeLabel,
+    required List<_SingleTrendPoint> sayaMenukarPoints,
+    required List<_SingleTrendPoint> orangLainPoints,
   }) {
     final total = summary.totalTukarCount;
     final colorScheme = Theme.of(context).colorScheme;
+    final sayaMenukarNominal = sayaMenukarPoints.fold<double>(
+      0,
+      (s, p) => s + p.value,
+    );
+    final orangLainNominal = orangLainPoints.fold<double>(
+      0,
+      (s, p) => s + p.value,
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
@@ -1182,56 +1412,133 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildCategoryHeader(
-              context,
-              icon: Icons.currency_exchange_rounded,
-              color: Colors.indigo,
-              title: 'Tukar Uang',
-              actionTooltip: 'Analisa Tukar Uang',
-              onTapAction: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AnalisaTukarScreen()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            if (total == 0)
-              _buildEmptyInlineState(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildCategoryHeader(
                 context,
-                'Belum ada catatan tukar uang pada ${scopeLabel.toLowerCase()}.',
-              )
-            else
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Total Nominal',
-                      value: summary.totalNominalTukar > 0
-                          ? summary.totalNominalTukar.toIdr()
-                          : '-',
-                      color: Colors.indigo,
+                icon: Icons.currency_exchange_rounded,
+                color: Colors.indigo,
+                title: 'Tukar Uang',
+                actionTooltip: 'Analisa Tukar Uang',
+                onTapAction: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AnalisaTukarScreen(),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildMetricBox(
-                      context,
-                      label: 'Saya / Orang Lain',
-                      value:
-                          '${summary.tukarSayaMenukarCount} / ${summary.tukarOrangLainCount}',
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                ],
+                  );
+                },
               ),
-          ],
+              const SizedBox(height: 12),
+              if (total == 0)
+                _buildEmptyInlineState(
+                  context,
+                  'Belum ada catatan tukar uang pada ${scopeLabel.toLowerCase()}.',
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Total Nominal',
+                        value: summary.totalNominalTukar > 0
+                            ? summary.totalNominalTukar.toIdr()
+                            : '-',
+                        color: Colors.indigo,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildMetricBox(
+                        context,
+                        label: 'Saya / Orang Lain',
+                        value:
+                            '${summary.tukarSayaMenukarCount} / ${summary.tukarOrangLainCount}',
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 14),
+              _SingleTrendLineChart(
+                title: 'Tren Saya Menukar',
+                totalText: sayaMenukarNominal.toIdr(),
+                color: Colors.indigo,
+                points: sayaMenukarPoints,
+                isCurrency: true,
+              ),
+              const SizedBox(height: 10),
+              _SingleTrendLineChart(
+                title: 'Tren Orang Lain Menukar',
+                totalText: orangLainNominal.toIdr(),
+                color: Colors.teal,
+                points: orangLainPoints,
+                isCurrency: true,
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  List<_SingleTrendPoint> _buildTrendPoints<T>({
+    required List<T> items,
+    required DateTime rangeStart,
+    required DateTime rangeEnd,
+    required DateTime Function(T) waktuOf,
+    required double Function(T) valueOf,
+  }) {
+    final isSingleDay =
+        rangeStart.year == rangeEnd.year &&
+        rangeStart.month == rangeEnd.month &&
+        rangeStart.day == rangeEnd.day;
+
+    if (isSingleDay) {
+      final values = List<double>.filled(4, 0);
+      for (final item in items) {
+        final w = waktuOf(item);
+        if (w.isBefore(rangeStart) || w.isAfter(rangeEnd)) continue;
+        final idx = (w.hour ~/ 6).clamp(0, 3);
+        values[idx] += valueOf(item);
+      }
+      const labels = ['00–05', '06–11', '12–17', '18–23'];
+      const tooltips = [
+        'Dini Hari (00–05)',
+        'Pagi (06–11)',
+        'Siang (12–17)',
+        'Malam (18–23)',
+      ];
+      return List.generate(
+        4,
+        (i) => _SingleTrendPoint(
+          label: labels[i],
+          tooltipTitle: tooltips[i],
+          value: values[i],
+        ),
+      );
+    }
+
+    final startDay = rangeStart.day;
+    final endDay = rangeEnd.day;
+    final count = (endDay - startDay + 1).clamp(1, 31);
+    final values = List<double>.filled(count, 0);
+    for (final item in items) {
+      final w = waktuOf(item);
+      if (w.isBefore(rangeStart) || w.isAfter(rangeEnd)) continue;
+      final idx = (w.day - startDay).clamp(0, count - 1);
+      values[idx] += valueOf(item);
+    }
+
+    final bulanNama = MonthlyDashboardSummary.bulanNames[rangeStart.month];
+    return List.generate(
+      count,
+      (i) => _SingleTrendPoint(
+        label: '${startDay + i}',
+        tooltipTitle: 'Tanggal ${startDay + i} $bulanNama',
+        value: values[i],
       ),
     );
   }
@@ -1270,9 +1577,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     title,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15.5,
+                      fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      fontVariations: AppTypography.headingFontVariations,
+                      fontVariations: AppTypography.appBarHeadingFontVariations,
                     ),
                   ),
                 ),
@@ -1350,268 +1657,6 @@ class _CompactMetricItem {
   final Color color;
 
   const _CompactMetricItem(this.label, this.value, this.color);
-}
-
-class _CashflowLineChart extends StatelessWidget {
-  const _CashflowLineChart({
-    required this.heading,
-    required this.buckets,
-    required this.emptyMessage,
-  });
-
-  final String heading;
-  final List<CashflowChartBucket> buckets;
-  final String emptyMessage;
-
-  String _formatAxisValue(double value) {
-    if (value >= 1000000000) {
-      return '${(value / 1000000000).toStringAsFixed(1)}B';
-    }
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    }
-    if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(0)}K';
-    }
-    return value.toStringAsFixed(0);
-  }
-
-  LineChartBarData _buildLineBar({
-    required List<FlSpot> spots,
-    required Color color,
-  }) {
-    return LineChartBarData(
-      isCurved: true,
-      preventCurveOverShooting: true,
-      color: color,
-      barWidth: 4,
-      isStrokeCapRound: true,
-      dotData: const FlDotData(show: false),
-      belowBarData: BarAreaData(show: false),
-      spots: spots,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    double maxY = 0;
-    for (final b in buckets) {
-      if (b.pemasukan > maxY) maxY = b.pemasukan;
-      if (b.pengeluaran > maxY) maxY = b.pengeluaran;
-      if (b.transfer > maxY) maxY = b.transfer;
-    }
-
-    if (maxY == 0 || buckets.isEmpty) {
-      return Container(
-        height: 96,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Text(
-          emptyMessage,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
-        ),
-      );
-    }
-
-    final chartMaxY = maxY * 1.2;
-    final intervalY = chartMaxY / 3;
-    final maxX = (buckets.length - 1).toDouble();
-
-    final masukSpots = <FlSpot>[];
-    final keluarSpots = <FlSpot>[];
-    final transferSpots = <FlSpot>[];
-    for (int i = 0; i < buckets.length; i++) {
-      final x = i.toDouble();
-      masukSpots.add(FlSpot(x, buckets[i].pemasukan));
-      keluarSpots.add(FlSpot(x, buckets[i].pengeluaran));
-      transferSpots.add(FlSpot(x, buckets[i].transfer));
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 6,
-          children: [
-            Text(
-              heading,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildLegendDot(Colors.green, 'Masuk'),
-                const SizedBox(width: 10),
-                _buildLegendDot(Colors.red, 'Keluar'),
-                const SizedBox(width: 10),
-                _buildLegendDot(Colors.blue, 'Transfer'),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 185,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: LineChart(
-              LineChartData(
-                minX: 0,
-                maxX: maxX > 0 ? maxX : 1,
-                minY: 0,
-                maxY: chartMaxY,
-                lineTouchData: LineTouchData(
-                  handleBuiltInTouches: true,
-                  touchTooltipData: LineTouchTooltipData(
-                    getTooltipColor: (_) => colorScheme.inverseSurface,
-                    tooltipMargin: 8,
-                    getTooltipItems: (touchedSpots) {
-                      return touchedSpots.asMap().entries.map((entry) {
-                        final idx = entry.key;
-                        final spot = entry.value;
-                        final bucketIdx = spot.x.round().clamp(
-                          0,
-                          buckets.length - 1,
-                        );
-                        final title = buckets[bucketIdx].tooltipTitle;
-                        final (label, color) = switch (spot.barIndex) {
-                          0 => ('Masuk', Colors.green.shade300),
-                          1 => ('Keluar', Colors.red.shade300),
-                          _ => ('Transfer', Colors.blue.shade300),
-                        };
-                        return LineTooltipItem(
-                          idx == 0
-                              ? '$title\n$label: ${spot.y.toIdr()}'
-                              : '$label: ${spot.y.toIdr()}',
-                          TextStyle(
-                            color: idx == 0
-                                ? colorScheme.onInverseSurface
-                                : color,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 11,
-                          ),
-                        );
-                      }).toList();
-                    },
-                  ),
-                ),
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: intervalY,
-                  getDrawingHorizontalLine: (_) => FlLine(
-                    color: Colors.grey.withValues(alpha: 0.2),
-                    strokeWidth: 1,
-                  ),
-                ),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 28,
-                      interval: 1,
-                      getTitlesWidget: (val, meta) {
-                        final idx = val.toInt();
-                        if (val != idx.toDouble() ||
-                            idx < 0 ||
-                            idx >= buckets.length) {
-                          return const SizedBox.shrink();
-                        }
-                        return SideTitleWidget(
-                          meta: meta,
-                          space: 8,
-                          child: Text(
-                            buckets[idx].label,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 40,
-                      interval: intervalY,
-                      getTitlesWidget: (val, meta) {
-                        if (val == meta.max) return const SizedBox.shrink();
-                        return SideTitleWidget(
-                          meta: meta,
-                          space: 6,
-                          child: Text(
-                            _formatAxisValue(val),
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                borderData: FlBorderData(
-                  show: true,
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colorScheme.outlineVariant,
-                      width: 1.5,
-                    ),
-                    left: const BorderSide(color: Colors.transparent),
-                    right: const BorderSide(color: Colors.transparent),
-                    top: const BorderSide(color: Colors.transparent),
-                  ),
-                ),
-                lineBarsData: [
-                  _buildLineBar(spots: masukSpots, color: Colors.green),
-                  _buildLineBar(spots: keluarSpots, color: Colors.red),
-                  _buildLineBar(spots: transferSpots, color: Colors.blue),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLegendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11)),
-      ],
-    );
-  }
 }
 
 class _MonthWaveProgressPainter extends CustomPainter {
@@ -1760,4 +1805,267 @@ class _OverdueAlertItem {
     required this.daysLate,
     required this.destinationBuilder,
   });
+}
+
+class _SingleTrendPoint {
+  final String label;
+  final String tooltipTitle;
+  final double value;
+
+  const _SingleTrendPoint({
+    required this.label,
+    required this.tooltipTitle,
+    required this.value,
+  });
+}
+
+class _SingleTrendLineChart extends StatelessWidget {
+  const _SingleTrendLineChart({
+    required this.title,
+    required this.totalText,
+    required this.color,
+    required this.points,
+    required this.isCurrency,
+  });
+
+  final String title;
+  final String totalText;
+  final Color color;
+  final List<_SingleTrendPoint> points;
+  final bool isCurrency;
+
+  String _formatAxisCurrency(double value) {
+    if (value >= 1000000000) {
+      return '${(value / 1000000000).toStringAsFixed(1)}B';
+    }
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(1)}M';
+    }
+    if (value >= 1000) {
+      return '${(value / 1000).toStringAsFixed(0)}K';
+    }
+    return value.toStringAsFixed(0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    double maxVal = 0;
+    for (final p in points) {
+      if (p.value > maxVal) maxVal = p.value;
+    }
+
+    final spots = points.isEmpty
+        ? const [FlSpot(0, 0), FlSpot(1, 0)]
+        : List<FlSpot>.generate(
+            points.length,
+            (i) => FlSpot(i.toDouble(), points[i].value),
+          );
+    final lastIdx = points.length - 1;
+    final showAllBottomLabels = points.length <= 7;
+    final step = points.length <= 15 ? 3 : 5;
+    final chartMaxY = isCurrency
+        ? (maxVal > 0 ? maxVal * 1.2 : 3000.0)
+        : (maxVal > 0 ? (maxVal * 1.25).clamp(2.0, double.infinity) : 3.0);
+    final yInterval = isCurrency
+        ? (chartMaxY / 3)
+        : (maxVal > 0 ? (chartMaxY / 3).clamp(1.0, double.infinity) : 1.0);
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    fontVariations: AppTypography.headingFontVariations,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                totalText,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 185,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: LineChart(
+                LineChartData(
+                  minX: 0,
+                  maxX: lastIdx > 0 ? lastIdx.toDouble() : 1,
+                  minY: 0,
+                  maxY: chartMaxY,
+                  lineTouchData: LineTouchData(
+                    handleBuiltInTouches: true,
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipColor: (_) => colorScheme.inverseSurface,
+                      tooltipMargin: 8,
+                      getTooltipItems: (touchedSpots) {
+                        return touchedSpots.map((spot) {
+                          final formatted = isCurrency
+                              ? spot.y.toIdr()
+                              : '${spot.y.round()} unit';
+                          if (points.isEmpty) {
+                            return LineTooltipItem(
+                              formatted,
+                              TextStyle(
+                                color: colorScheme.onInverseSurface,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 11.5,
+                              ),
+                            );
+                          }
+                          final idx = spot.x.round().clamp(0, lastIdx);
+                          final p = points[idx];
+                          return LineTooltipItem(
+                            '${p.tooltipTitle}\n$formatted',
+                            TextStyle(
+                              color: colorScheme.onInverseSurface,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11.5,
+                            ),
+                          );
+                        }).toList();
+                      },
+                    ),
+                  ),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 28,
+                        interval: 1,
+                        getTitlesWidget: (val, meta) {
+                          final idx = val.toInt();
+                          if (val != idx.toDouble() ||
+                              idx < 0 ||
+                              idx > lastIdx) {
+                            return const SizedBox.shrink();
+                          }
+                          final shouldShow =
+                              showAllBottomLabels ||
+                              idx == 0 ||
+                              idx == lastIdx ||
+                              ((idx + 1) % step == 0 && (lastIdx - idx) >= 2);
+                          if (!shouldShow) return const SizedBox.shrink();
+                          return SideTitleWidget(
+                            meta: meta,
+                            space: 8,
+                            child: Text(
+                              points[idx].label,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: isCurrency ? 42 : 34,
+                        interval: yInterval,
+                        getTitlesWidget: (val, meta) {
+                          if (val == meta.max) {
+                            return const SizedBox.shrink();
+                          }
+                          return SideTitleWidget(
+                            meta: meta,
+                            space: 6,
+                            child: Text(
+                              isCurrency
+                                  ? _formatAxisCurrency(val)
+                                  : val.round().toString(),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: yInterval,
+                    getDrawingHorizontalLine: (_) => FlLine(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.45),
+                      strokeWidth: 1,
+                    ),
+                  ),
+                  borderData: FlBorderData(
+                    show: true,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: colorScheme.outlineVariant,
+                        width: 1.5,
+                      ),
+                      left: const BorderSide(color: Colors.transparent),
+                      right: const BorderSide(color: Colors.transparent),
+                      top: const BorderSide(color: Colors.transparent),
+                    ),
+                  ),
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: spots,
+                      isCurved: true,
+                      preventCurveOverShooting: true,
+                      color: color,
+                      barWidth: 3,
+                      isStrokeCapRound: true,
+                      dotData: FlDotData(
+                        show: true,
+                        checkToShowDot: (spot, _) =>
+                            spot.y > 0 || points.length <= 7,
+                        getDotPainter: (spot, _, _, _) => FlDotCirclePainter(
+                          radius: 3.5,
+                          color: color,
+                          strokeWidth: 1.5,
+                          strokeColor: colorScheme.surface,
+                        ),
+                      ),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        color: color.withValues(alpha: 0.14),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

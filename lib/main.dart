@@ -56,6 +56,8 @@ class MyApp extends ConsumerWidget {
     );
   }
 
+  static const double minDesktopViewportWidth = 420.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
@@ -66,6 +68,39 @@ class MyApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        final platform = Theme.of(context).platform;
+        final isDesktop =
+            !kIsWeb &&
+            (platform == TargetPlatform.windows ||
+                platform == TargetPlatform.macOS ||
+                platform == TargetPlatform.linux);
+        if (!isDesktop) return child;
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= minDesktopViewportWidth) {
+              return child;
+            }
+            final mediaQuery = MediaQuery.of(context);
+            return SingleChildScrollView(
+              primary: false,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: minDesktopViewportWidth,
+                height: constraints.maxHeight,
+                child: MediaQuery(
+                  data: mediaQuery.copyWith(
+                    size: Size(minDesktopViewportWidth, constraints.maxHeight),
+                  ),
+                  child: child,
+                ),
+              ),
+            );
+          },
+        );
+      },
       home: const MainScreen(),
     );
   }

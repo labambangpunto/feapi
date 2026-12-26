@@ -1,25 +1,19 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../utils/app_typography.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 
-class TentangAplikasiScreen extends StatefulWidget {
+class TentangAplikasiScreen extends StatelessWidget {
   const TentangAplikasiScreen({super.key});
 
-  @override
-  State<TentangAplikasiScreen> createState() => _TentangAplikasiScreenState();
-}
-
-class _TentangAplikasiScreenState extends State<TentangAplikasiScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _snowController;
-  late final List<_Snowflake> _snowflakes;
+  static const String _githubRepoUrl =
+      'https://github.com/labambangpunto/feapi';
+  static const String _githubProfileUrl = 'https://github.com/labambangpunto';
 
   // Daftar dependensi berdasarkan pubspec.yaml
   static const List<String> _dependencies = [
     'cupertino_icons',
-    'material_3_expressive',
     'sqflite_common_ffi',
     'flutter_riverpod',
     'csv',
@@ -39,275 +33,259 @@ class _TentangAplikasiScreenState extends State<TentangAplikasiScreen>
     'flutter_secure_storage',
     'image',
     'material_ui',
+    'url_launcher',
   ];
 
-  @override
-  void initState() {
-    super.initState();
-    _snowController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 20),
-    )..repeat();
-
-    final rng = math.Random(42);
-    _snowflakes = List.generate(48, (_) {
-      final depth = rng.nextDouble(); // 0 = jauh/kecil, 1 = dekat/besar
-      final speedCycles = depth < 0.35 ? 1 : (depth < 0.75 ? 2 : 3);
-      return _Snowflake(
-        x: rng.nextDouble(),
-        y: rng.nextDouble(),
-        radius: 1.5 + depth * 3.0,
-        speedCycles: speedCycles,
-        driftAmplitude: 8.0 + rng.nextDouble() * 18.0,
-        driftCycles: rng.nextBool() ? 1 : 2,
-        driftPhase: rng.nextDouble() * math.pi * 2,
-        opacity: 0.25 + depth * 0.50,
+  Future<void> _openExternalUrl(BuildContext context, String url) async {
+    final uri = Uri.parse(url);
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
       );
-    });
-  }
-
-  @override
-  void dispose() {
-    _snowController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final colorScheme = Theme.of(context).colorScheme;
-    final snowBaseColor = isDark
-        ? Colors.white
-        : Color.lerp(colorScheme.primary, Colors.lightBlue.shade300, 0.5)!;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Tentang Aplikasi',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.appBarHeadingStyle,
-        ),
-      ),
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _SnowfallPainter(
-                  animation: _snowController,
-                  snowflakes: _snowflakes,
-                  baseColor: snowBaseColor,
-                  opacityMultiplier: isDark ? 1.0 : 0.6,
-                ),
-              ),
-            ),
-          ),
-          SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final contentWidth = constraints.maxWidth < 320
-                    ? 320.0
-                    : constraints.maxWidth;
-                return Center(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: contentWidth,
-                      child: ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.all(16.0),
-                        children: [
-                          const SizedBox(height: 16),
-                          Image.asset(
-                            'assets/icon/logo.png',
-                            width: 80,
-                            height: 80,
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Tracker App',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              fontVariations:
-                                  AppTypography.headingFontVariations,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          const SizedBox(height: 32),
-                          const Text(
-                            'Aplikasi pencatatan uang masuk dan keluar dengan arsitektur sinkronisasi Google Drive terenkripsi (Zero-Knowledge).',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 16),
-                          ),
-                          const SizedBox(height: 32),
-                          const Divider(),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Paket & Dependensi',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              fontVariations:
-                                  AppTypography.headingFontVariations,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 16),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            alignment: WrapAlignment.center,
-                            children: _dependencies
-                                .map(
-                                  (dep) => Chip(
-                                    label: Text(
-                                      dep,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                  ),
-                                )
-                                .toList(),
-                          ),
-                          const SizedBox(height: 24),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            alignment: WrapAlignment.center,
-                            children: [
-                              FilledButton.tonalIcon(
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => const _LegalDocScreen(
-                                        title: 'Kebijakan Privasi',
-                                        updatedAt:
-                                            'Terakhir diperbarui: Kamis, 24 Desember 2026',
-                                        sections: _privacyPolicySections,
-                                      ),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.privacy_tip_outlined),
-                                label: const Text('Kebijakan Privasi'),
-                              ),
-                              FilledButton.tonalIcon(
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => const _LegalDocScreen(
-                                        title: 'Ketentuan Layanan',
-                                        updatedAt:
-                                            'Terakhir diperbarui: Kamis, 24 Desember 2026',
-                                        sections: _termsOfServiceSections,
-                                      ),
-                                    ),
-                                  );
-                                },
-                                icon: const Icon(Icons.gavel_rounded),
-                                label: const Text('Ketentuan Layanan'),
-                              ),
-                              FilledButton.icon(
-                                onPressed: () {
-                                  showLicensePage(
-                                    context: context,
-                                    applicationName: 'Finance Tracker App',
-                                  );
-                                },
-                                icon: const Icon(Icons.description),
-                                label: const Text('Lisensi Perangkat Lunak'),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 48),
-                          const Text(
-                            '© 2026 Developer',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.grey),
-                          ),
-                          const SizedBox(height: 24),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Snowflake {
-  final double x;
-  final double y;
-  final double radius;
-  final int speedCycles;
-  final double driftAmplitude;
-  final int driftCycles;
-  final double driftPhase;
-  final double opacity;
-
-  const _Snowflake({
-    required this.x,
-    required this.y,
-    required this.radius,
-    required this.speedCycles,
-    required this.driftAmplitude,
-    required this.driftCycles,
-    required this.driftPhase,
-    required this.opacity,
-  });
-}
-
-class _SnowfallPainter extends CustomPainter {
-  final Animation<double> animation;
-  final List<_Snowflake> snowflakes;
-  final Color baseColor;
-  final double opacityMultiplier;
-
-  _SnowfallPainter({
-    required this.animation,
-    required this.snowflakes,
-    required this.baseColor,
-    required this.opacityMultiplier,
-  }) : super(repaint: animation);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-
-    final t = animation.value;
-    final paint = Paint()..style = PaintingStyle.fill;
-
-    for (final flake in snowflakes) {
-      final yNorm = (flake.y + t * flake.speedCycles) % 1.0;
-      final dy = -flake.radius + yNorm * (size.height + flake.radius * 2);
-      final sway =
-          math.sin(t * math.pi * 2 * flake.driftCycles + flake.driftPhase) *
-          flake.driftAmplitude;
-      final dx = (flake.x * size.width + sway) % size.width;
-
-      paint.color = baseColor.withValues(
-        alpha: (flake.opacity * opacityMultiplier).clamp(0.0, 1.0),
-      );
-      canvas.drawCircle(Offset(dx < 0 ? dx + size.width : dx, dy), flake.radius, paint);
+      if (!launched && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tidak dapat membuka tautan: $url')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Gagal membuka tautan: $url')));
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _SnowfallPainter oldDelegate) {
-    return oldDelegate.baseColor != baseColor ||
-        oldDelegate.opacityMultiplier != opacityMultiplier ||
-        oldDelegate.snowflakes != snowflakes;
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final mediaPadding = MediaQuery.paddingOf(context);
+          final availableWidth =
+              (constraints.maxWidth - mediaPadding.horizontal).clamp(
+                0.0,
+                double.infinity,
+              );
+          final contentWidth = availableWidth < 320 ? 320.0 : availableWidth;
+
+          final double minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+            context,
+            viewportHeight: constraints.maxHeight,
+            mediaPadding: mediaPadding,
+          );
+
+          return CustomScrollView(
+            physics: CollapsingSliverAppBar.physicsFor(context),
+            slivers: [
+              const CollapsingSliverAppBar(title: 'Tentang'),
+              SliverSafeArea(
+                top: false,
+                sliver: SliverToBoxAdapter(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: contentWidth,
+                        maxWidth: contentWidth,
+                        minHeight: minBodyHeight,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16.0),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const SizedBox(height: 16),
+                            Center(
+                              child: Image.asset(
+                                'assets/icon/logo.png',
+                                width: 80,
+                                height: 80,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Tracker App',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                                fontVariations:
+                                    AppTypography.headingFontVariations,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Center(
+                              child: FilledButton.tonalIcon(
+                                onPressed: () =>
+                                    _openExternalUrl(context, _githubRepoUrl),
+                                icon: const Icon(Icons.code_rounded),
+                                label: const Text('GitHub'),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 420,
+                                ),
+                                child: Card.filled(
+                                  margin: EdgeInsets.zero,
+                                  color: colorScheme.surfaceContainerLow,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 6,
+                                    ),
+                                    leading: CircleAvatar(
+                                      backgroundColor:
+                                          colorScheme.primaryContainer,
+                                      child: Icon(
+                                        Icons.person_rounded,
+                                        color: colorScheme.onPrimaryContainer,
+                                      ),
+                                    ),
+                                    title: const Text(
+                                      'labambangpunto',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontVariations:
+                                            AppTypography.headingFontVariations,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      'Developer • github.com/labambangpunto',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    trailing: Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 18,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                    onTap: () => _openExternalUrl(
+                                      context,
+                                      _githubProfileUrl,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            const Text(
+                              'Aplikasi pencatatan uang masuk dan keluar dengan arsitektur sinkronisasi Google Drive terenkripsi (Zero-Knowledge).',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 16),
+                            ),
+                            const SizedBox(height: 32),
+                            const Divider(),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Paket & Dependensi',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                fontVariations:
+                                    AppTypography.headingFontVariations,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
+                              children: _dependencies
+                                  .map(
+                                    (dep) => Chip(
+                                      label: Text(
+                                        dep,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                            const SizedBox(height: 24),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                FilledButton.tonalIcon(
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const _LegalDocScreen(
+                                          title: 'Kebijakan Privasi',
+                                          updatedAt: 'Terakhir diperbarui: Kamis, 24 Desember 2026',
+                                          sections: _privacyPolicySections,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.privacy_tip_outlined),
+                                  label: const Text('Kebijakan Privasi'),
+                                ),
+                                FilledButton.tonalIcon(
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const _LegalDocScreen(
+                                          title: 'Ketentuan Layanan',
+                                          updatedAt: 'Terakhir diperbarui: Kamis, 24 Desember 2026',
+                                          sections: _termsOfServiceSections,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.gavel_rounded),
+                                  label: const Text('Ketentuan Layanan'),
+                                ),
+                                FilledButton.icon(
+                                  onPressed: () {
+                                    showLicensePage(
+                                      context: context,
+                                      applicationName: 'Finance Tracker App',
+                                    );
+                                  },
+                                  icon: const Icon(Icons.description),
+                                  label: const Text('Lisensi Perangkat Lunak'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 48),
+                            const Text(
+                              '© 2026 Developer',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey),
+                            ),
+                            const SizedBox(height: 24),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -511,7 +489,11 @@ class _LegalDocScreen extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              for (int i = 0; i < section.paragraphs.length; i++) ...[
+                              for (
+                                int i = 0;
+                                i < section.paragraphs.length;
+                                i++
+                              ) ...[
                                 if (i > 0) const SizedBox(height: 6),
                                 Text(
                                   section.paragraphs[i],

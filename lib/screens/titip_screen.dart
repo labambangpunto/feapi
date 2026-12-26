@@ -6,10 +6,10 @@ import '../controllers/akun_controller.dart';
 import '../controllers/titip_barang_controller.dart';
 import '../models/akun_model.dart';
 import '../models/titip_barang_model.dart';
-import '../utils/app_typography.dart';
 import '../utils/currency_format.dart';
 import '../utils/dialog_controller_scope.dart';
 import '../utils/monthly_freeze_guard.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'analisa_titip_screen.dart';
 import 'capaian_bulan_lalu_screen.dart';
 import 'form_titip_barang.dart';
@@ -176,12 +176,11 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
     final nowMonth = DateTime(DateTime.now().year, DateTime.now().month);
     final selectedMonthKey = DateTime(selectedMonth.year, selectedMonth.month);
     final isCurrentMonth = selectedMonthKey == nowMonth;
-    final availableMonths =
-        {
-          nowMonth,
-          selectedMonthKey,
-          ...allItems.map((e) => DateTime(e.waktu.year, e.waktu.month)),
-        }.toList()..sort((a, b) => b.compareTo(a));
+    final availableMonths = {
+      nowMonth,
+      selectedMonthKey,
+      ...allItems.map((e) => DateTime(e.waktu.year, e.waktu.month)),
+    }.toList()..sort((a, b) => b.compareTo(a));
     final displayMonth =
         '${_bulanShortMap[selectedMonthKey.month]} ${selectedMonthKey.year}';
     final appBarTitle = 'Titip Barang $displayMonth';
@@ -192,507 +191,532 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
     );
     final hasActiveFilter = isFilterActive;
 
+    final sliverAppBar = CollapsingSliverAppBar(
+      title: appBarTitle,
+      expandedTitle: 'Titip Barang',
+      subtitle: hasActiveFilter ? 'Filter aktif' : null,
+      subtitleColor: rootColorScheme.primary,
+    );
+
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              appBarTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.appBarHeadingStyle,
+      body: state.when(
+        loading: () => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (hasActiveFilter)
-              Text(
-                'Filter aktif',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: rootColorScheme.primary,
-                ),
-              ),
           ],
         ),
-      ),
-      body: SafeArea(
-        child: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, stack) => Center(child: Text('Error: $err')),
-          data: (listData) {
-            // 1. Terapkan Cakupan Murni 1 Bulan (identik dengan Transaksi & Tukar Uang)
-            var filteredList = listData
-                .where(
-                  (e) =>
-                      e.waktu.year == selectedMonthKey.year &&
-                      e.waktu.month == selectedMonthKey.month,
-                )
-                .toList();
+        error: (err, stack) => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('Error: $err')),
+            ),
+          ],
+        ),
+        data: (listData) {
+          // 1. Terapkan Cakupan Murni 1 Bulan (identik dengan Transaksi & Tukar Uang)
+          var filteredList = listData
+              .where(
+                (e) =>
+                    e.waktu.year == selectedMonthKey.year &&
+                    e.waktu.month == selectedMonthKey.month,
+              )
+              .toList();
 
-            // 2. Terapkan Filter Kriteria (hanya pada cakupan murni 1 bulan)
-            if (isFilterActive) {
-              if (filterStatusSelesai != null) {
-                filteredList = filteredList
-                    .where((e) => e.isSelesai == filterStatusSelesai)
-                    .toList();
-              }
-              if (filterSkenario != null) {
-                filteredList = filteredList
-                    .where((e) => e.skenario == filterSkenario)
-                    .toList();
-              }
-              if (filterTipe != null) {
-                filteredList = filteredList
-                    .where((e) => e.tipe == filterTipe)
-                    .toList();
-              }
-              if (filterNamaPihak != null && filterNamaPihak.isNotEmpty) {
-                final targetNama = filterNamaPihak.trim().toLowerCase();
-                filteredList = filteredList
-                    .where(
-                      (e) =>
-                          e.pihakTerkait.trim().toLowerCase() == targetNama ||
-                          (e.pihakKetiga?.trim().toLowerCase() == targetNama),
-                    )
-                    .toList();
-              }
-              if (filterKataKunci.isNotEmpty) {
-                final query = filterKataKunci.toLowerCase();
-                filteredList = filteredList
-                    .where(
-                      (e) =>
-                          e.namaBarang.toLowerCase().contains(query) ||
-                          e.catatan.toLowerCase().contains(query),
-                    )
-                    .toList();
-              }
+          // 2. Terapkan Filter Kriteria (hanya pada cakupan murni 1 bulan)
+          if (isFilterActive) {
+            if (filterStatusSelesai != null) {
+              filteredList = filteredList
+                  .where((e) => e.isSelesai == filterStatusSelesai)
+                  .toList();
             }
+            if (filterSkenario != null) {
+              filteredList = filteredList
+                  .where((e) => e.skenario == filterSkenario)
+                  .toList();
+            }
+            if (filterTipe != null) {
+              filteredList = filteredList
+                  .where((e) => e.tipe == filterTipe)
+                  .toList();
+            }
+            if (filterNamaPihak != null && filterNamaPihak.isNotEmpty) {
+              final targetNama = filterNamaPihak.trim().toLowerCase();
+              filteredList = filteredList
+                  .where(
+                    (e) =>
+                        e.pihakTerkait.trim().toLowerCase() == targetNama ||
+                        (e.pihakKetiga?.trim().toLowerCase() == targetNama),
+                  )
+                  .toList();
+            }
+            if (filterKataKunci.isNotEmpty) {
+              final query = filterKataKunci.toLowerCase();
+              filteredList = filteredList
+                  .where(
+                    (e) =>
+                        e.namaBarang.toLowerCase().contains(query) ||
+                        e.catatan.toLowerCase().contains(query),
+                  )
+                  .toList();
+            }
+          }
 
-            // 3. Riwayat belum selesai dari bulan-bulan sebelumnya (terpisah dari filter 1 bulan)
-            final carryOverList = (isCurrentMonth && !hasActiveFilter)
-                ? (listData
-                      .where(
-                        (e) =>
-                            !e.isSelesai &&
-                            DateTime(
-                              e.waktu.year,
-                              e.waktu.month,
-                            ).isBefore(selectedMonthKey),
-                      )
-                      .toList()
-                    ..sort((a, b) => b.waktu.compareTo(a.waktu)))
-                : <TitipBarangModel>[];
+          // 3. Riwayat belum selesai dari bulan-bulan sebelumnya (terpisah dari filter 1 bulan)
+          final carryOverList = (isCurrentMonth && !hasActiveFilter)
+              ? (listData
+                    .where(
+                      (e) =>
+                          !e.isSelesai &&
+                          DateTime(
+                            e.waktu.year,
+                            e.waktu.month,
+                          ).isBefore(selectedMonthKey),
+                    )
+                    .toList()
+                  ..sort((a, b) => b.waktu.compareTo(a.waktu)))
+              : <TitipBarangModel>[];
 
-            filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
+          filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
 
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final w = constraints.maxWidth;
-                final isDesktop = w > 1000;
-                final isTablet = w > 600 && w <= 1000;
-                final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final mediaPadding = MediaQuery.paddingOf(context);
+              final w = (constraints.maxWidth - mediaPadding.horizontal).clamp(
+                0.0,
+                double.infinity,
+              );
+              final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+                context,
+                viewportHeight: constraints.maxHeight,
+                mediaPadding: mediaPadding,
+              );
+              final isDesktop = w > 1000;
+              final isTablet = w > 600 && w <= 1000;
+              final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
 
-                int countTitipBeli = 0;
-                double totalNominalBeli = 0;
-                int countBelumLunas = 0;
-                int countTitipLetak = 0;
-                int unitTitipLetak = 0;
+              int countTitipBeli = 0;
+              double totalNominalBeli = 0;
+              int countBelumLunas = 0;
+              int countTitipLetak = 0;
+              int unitTitipLetak = 0;
 
-                for (final item in filteredList) {
-                  if (item.skenario == SkenarioTitipBarang.titipBeli) {
-                    countTitipBeli++;
-                    totalNominalBeli += item.nominal ?? 0;
-                    if (!item.sudahLunas) countBelumLunas++;
-                  } else {
-                    countTitipLetak++;
-                    unitTitipLetak += item.kuantitas;
-                  }
+              for (final item in filteredList) {
+                if (item.skenario == SkenarioTitipBarang.titipBeli) {
+                  countTitipBeli++;
+                  totalNominalBeli += item.nominal ?? 0;
+                  if (!item.sudahLunas) countBelumLunas++;
+                } else {
+                  countTitipLetak++;
+                  unitTitipLetak += item.kuantitas;
                 }
+              }
 
-                final Map<String, List<TitipBarangModel>> groupedData = {};
-                for (final item in filteredList) {
-                  final dateKey =
-                      '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
-                  groupedData.putIfAbsent(dateKey, () => []).add(item);
-                }
+              final Map<String, List<TitipBarangModel>> groupedData = {};
+              for (final item in filteredList) {
+                final dateKey =
+                    '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
+                groupedData.putIfAbsent(dateKey, () => []).add(item);
+              }
 
-                Widget buildGroupCard({
-                  required String heading,
-                  required List<TitipBarangModel> items,
-                }) {
-                  return SliverToBoxAdapter(
+              Widget buildGroupCard({
+                required String heading,
+                required List<TitipBarangModel> items,
+              }) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
+                  child: Card.filled(
+                    margin: EdgeInsets.zero,
+                    color: rootColorScheme.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
-                      child: Card.filled(
-                        margin: EdgeInsets.zero,
-                        color: rootColorScheme.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Padding(
-                          padding: const EdgeInsets.all(7),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
-                                child: Text(
-                                  heading,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: rootColorScheme.onSurfaceVariant,
-                                  ),
-                                ),
+                      padding: const EdgeInsets.all(7),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                            child: Text(
+                              heading,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: rootColorScheme.onSurfaceVariant,
                               ),
-                              if (crossAxisCount == 1)
-                                for (int i = 0; i < items.length; i++) ...[
-                                  if (i > 0) const SizedBox(height: 8),
-                                  _buildItemCard(context, items[i], akunList),
-                                ]
-                              else
-                                for (
-                                  int rowIndex = 0;
-                                  rowIndex <
-                                      (items.length + crossAxisCount - 1) ~/
-                                          crossAxisCount;
-                                  rowIndex++
-                                ) ...[
-                                  if (rowIndex > 0) const SizedBox(height: 8),
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        int col = 0;
-                                        col < crossAxisCount;
-                                        col++
-                                      ) ...[
-                                        if (col > 0) const SizedBox(width: 8),
-                                        Expanded(
-                                          child:
-                                              (rowIndex * crossAxisCount +
-                                                      col) <
-                                                  items.length
-                                              ? _buildItemCard(
-                                                  context,
-                                                  items[rowIndex *
-                                                          crossAxisCount +
-                                                      col],
-                                                  akunList,
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ],
-                            ],
+                            ),
                           ),
-                        ),
+                          if (crossAxisCount == 1)
+                            for (int i = 0; i < items.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _buildItemCard(context, items[i], akunList),
+                            ]
+                          else
+                            for (
+                              int rowIndex = 0;
+                              rowIndex <
+                                  (items.length + crossAxisCount - 1) ~/
+                                      crossAxisCount;
+                              rowIndex++
+                            ) ...[
+                              if (rowIndex > 0) const SizedBox(height: 8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (
+                                    int col = 0;
+                                    col < crossAxisCount;
+                                    col++
+                                  ) ...[
+                                    if (col > 0) const SizedBox(width: 8),
+                                    Expanded(
+                                      child:
+                                          (rowIndex * crossAxisCount + col) <
+                                              items.length
+                                          ? _buildItemCard(
+                                              context,
+                                              items[rowIndex * crossAxisCount +
+                                                  col],
+                                              akunList,
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                        ],
                       ),
                     ),
-                  );
-                }
+                  ),
+                );
+              }
 
-                return CustomScrollView(
-                  slivers: [
-                      if (carryOverList.isNotEmpty)
-                        buildGroupCard(
-                          heading: 'Belum Selesai (Bulan Sebelumnya)',
-                          items: carryOverList,
-                        ),
-                      for (final entry in groupedData.entries)
-                        buildGroupCard(
-                          heading: _formatHeadingTanggal(
-                            entry.value.first.waktu,
-                          ),
-                          items: entry.value,
-                        ),
-                      if (filteredList.isNotEmpty)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card(
-                              clipBehavior: Clip.antiAlias,
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const AnalisaTitipScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16.0),
-                                  child: Column(
-                                    children: [
-                                      const Text(
-                                        'Ringkasan Titip Barang',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
+              return CustomScrollView(
+                physics: CollapsingSliverAppBar.physicsFor(context),
+                slivers: [
+                  sliverAppBar,
+                  SliverSafeArea(
+                    top: false,
+                    sliver: SliverToBoxAdapter(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minBodyHeight),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (carryOverList.isNotEmpty)
+                              buildGroupCard(
+                                heading: 'Belum Selesai (Bulan Sebelumnya)',
+                                items: carryOverList,
+                              ),
+                            for (final entry in groupedData.entries)
+                              buildGroupCard(
+                                heading: _formatHeadingTanggal(
+                                  entry.value.first.waktu,
+                                ),
+                                items: entry.value,
+                              ),
+                            if (filteredList.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const AnalisaTitipScreen(),
                                         ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceEvenly,
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16.0),
+                                      child: Column(
                                         children: [
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                const Icon(
-                                                  Icons.shopping_bag_outlined,
-                                                  color: Colors.deepOrange,
-                                                ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  '$countTitipBeli Titip Beli',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  totalNominalBeli.toIdr(),
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  '$countBelumLunas belum lunas',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontSize: 11,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                              ],
+                                          const Text(
+                                            'Ringkasan Titip Barang',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                const Icon(
-                                                  Icons.inventory_2_outlined,
-                                                  color: Colors.deepPurple,
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceEvenly,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons
+                                                          .shopping_bag_outlined,
+                                                      color: Colors.deepOrange,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countTitipBeli Titip Beli',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      totalNominalBeli.toIdr(),
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '$countBelumLunas belum lunas',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 11,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  '$countTitipLetak Titip Letak',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons
+                                                          .inventory_2_outlined,
+                                                      color: Colors.deepPurple,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countTitipLetak Titip Letak',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '$unitTitipLetak barang',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                Text(
-                                                  '$unitTitipLetak barang',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (hasActiveFilter)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.search_off_rounded,
-                                      size: 36,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Tidak ada catatan yang cocok',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Coba ubah atau hapus filter yang sedang aktif.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
+                              )
+                            else if (hasActiveFilter)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
                                 ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (isCurrentMonth && DateTime.now().day == 1)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              clipBehavior: Clip.antiAlias,
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const CapaianBulanLaluScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20.0),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.celebration_rounded,
-                                        size: 36,
-                                        color: rootColorScheme.primary,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      const Text(
-                                        'Telah Masuk Bulan Baru',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Belum ada catatan titip barang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.search_off_rounded,
+                                          size: 36,
                                           color:
                                               rootColorScheme.onSurfaceVariant,
                                         ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Row(
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Tidak ada catatan yang cocok',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Coba ubah atau hapus filter yang sedang aktif.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (isCurrentMonth && DateTime.now().day == 1)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const CapaianBulanLaluScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20.0),
+                                      child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(
-                                            'Lihat Capaian Bulan Lalu',
+                                          Icon(
+                                            Icons.celebration_rounded,
+                                            size: 36,
+                                            color: rootColorScheme.primary,
+                                          ),
+                                          const SizedBox(height: 10),
+                                          const Text(
+                                            'Telah Masuk Bulan Baru',
+                                            textAlign: TextAlign.center,
                                             style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: rootColorScheme.primary,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            Icons.arrow_forward_rounded,
-                                            size: 16,
-                                            color: rootColorScheme.primary,
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Belum ada catatan titip barang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: rootColorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Lihat Capaian Bulan Lalu',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      rootColorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 16,
+                                                color: rootColorScheme.primary,
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.inventory_2_outlined,
+                                          size: 36,
+                                          color:
+                                              rootColorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Belum ada catatan titip barang',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Tambahkan catatan baru melalui tombol + di bawah.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                        )
-                      else
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              16,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.inventory_2_outlined,
-                                      size: 36,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Belum ada catatan titip barang',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Tambahkan catatan baru melalui tombol + di bawah.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                          ],
                         ),
-                  ],
-                );
-              },
-            );
-          },
-        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
       floatingActionButton: Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -724,9 +748,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                         height: 56,
                         child: Icon(
                           Icons.arrow_back_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -768,9 +792,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                               ? Theme.of(context).colorScheme.primary
                               : (isBulanBeku
                                     ? Colors.blueGrey
-                                    : Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant),
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                         ),
                         const SizedBox(width: 12),
                         Text(
@@ -804,9 +828,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                           Icon(
                             Icons.calendar_month_rounded,
                             size: 20,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -814,9 +838,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSecondaryContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSecondaryContainer,
                             ),
                           ),
                         ],
@@ -830,9 +854,8 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                 Tooltip(
                   message: 'Filter',
                   child: Material(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.12),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -842,9 +865,8 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                       height: 56,
                       child: Icon(
                         Icons.filter_alt_rounded,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.38),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.38),
                       ),
                     ),
                   ),
@@ -929,9 +951,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                           backgroundColor: Colors.orange.shade700,
                           child: Icon(
                             Icons.filter_alt_rounded,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onTertiaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onTertiaryContainer,
                           ),
                         ),
                       ),
@@ -955,9 +977,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                         height: 56,
                         child: Icon(
                           Icons.filter_alt_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -1100,9 +1122,7 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
         : colorScheme.surfaceContainerHigh;
     final tipeIcon = isTitipBeli
         ? Icons.shopping_bag_outlined
-        : (isMenitipkan
-              ? Icons.outbox_rounded
-              : Icons.move_to_inbox_rounded);
+        : (isMenitipkan ? Icons.outbox_rounded : Icons.move_to_inbox_rounded);
     final tipeLabel =
         '${isTitipBeli ? 'Titip Beli' : 'Titip Letak'} • ${isMenitipkan ? 'Menitipkan' : 'Dititipkan'}';
 
@@ -1476,7 +1496,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                     context,
                     icon: Icons.person_outline,
                     label: isTitipBeli
-                        ? (isMenitipkan ? 'Titip beli ke' : 'Dititipi beli oleh')
+                        ? (isMenitipkan
+                              ? 'Titip beli ke'
+                              : 'Dititipi beli oleh')
                         : (isMenitipkan ? 'Diletakkan di' : 'Pemilik barang'),
                     value: item.pihakTerkait,
                   ),
@@ -1806,9 +1828,9 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                       description,
                       style: TextStyle(
                         fontSize: 13,
-                        color: Theme.of(
-                          dialogContext,
-                        ).colorScheme.onSurfaceVariant,
+                        color: Theme.of(dialogContext)
+                            .colorScheme
+                            .onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -2024,9 +2046,7 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
       clearTanggalLunas: !nextDibeli,
       isSelesai: nextDibeli && nextLunas,
     );
-    ref
-        .read(titipBarangControllerProvider.notifier)
-        .updateTitipBarang(updated);
+    ref.read(titipBarangControllerProvider.notifier).updateTitipBarang(updated);
   }
 
   Future<void> _toggleLunas(TitipBarangModel item) async {
@@ -2088,9 +2108,7 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
       clearTanggalLunas: !nextLunas,
       isSelesai: isMenitipkan ? nextLunas : (item.sudahDibeli && nextLunas),
     );
-    ref
-        .read(titipBarangControllerProvider.notifier)
-        .updateTitipBarang(updated);
+    ref.read(titipBarangControllerProvider.notifier).updateTitipBarang(updated);
   }
 
   Future<void> _toggleSelesaiLetak(TitipBarangModel item) async {
@@ -2142,131 +2160,131 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
             controllers: [pihakKetigaCtrl],
             child: StatefulBuilder(
               builder: (contextState, setStateDialog) => AlertDialog(
-              title: const Text('Tandai Sudah Diambil'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Pilih tujuan akhir untuk ${item.namaBarang}:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(
-                          dialogContext,
-                        ).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SegmentedButton<TujuanTitipLetak>(
-                      segments: const [
-                        ButtonSegment(
-                          value: TujuanTitipLetak.diambilKembali,
-                          label: Text('Diambil Kembali'),
-                          icon: Icon(Icons.assignment_return_outlined),
+                title: const Text('Tandai Sudah Diambil'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pilih tujuan akhir untuk ${item.namaBarang}:',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(dialogContext)
+                              .colorScheme
+                              .onSurfaceVariant,
                         ),
-                        ButtonSegment(
-                          value: TujuanTitipLetak.dipindahkanKePihakKetiga,
-                          label: Text('Ke Pihak Ketiga'),
-                          icon: Icon(Icons.forward_to_inbox_outlined),
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<TujuanTitipLetak>(
+                        segments: const [
+                          ButtonSegment(
+                            value: TujuanTitipLetak.diambilKembali,
+                            label: Text('Diambil Kembali'),
+                            icon: Icon(Icons.assignment_return_outlined),
+                          ),
+                          ButtonSegment(
+                            value: TujuanTitipLetak.dipindahkanKePihakKetiga,
+                            label: Text('Ke Pihak Ketiga'),
+                            icon: Icon(Icons.forward_to_inbox_outlined),
+                          ),
+                        ],
+                        selected: {selectedTujuan},
+                        onSelectionChanged: (selection) {
+                          setStateDialog(() {
+                            selectedTujuan = selection.first;
+                            pihakKetigaError = null;
+                          });
+                        },
+                      ),
+                      if (selectedTujuan ==
+                          TujuanTitipLetak.dipindahkanKePihakKetiga) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: pihakKetigaCtrl,
+                          maxLength: 32,
+                          decoration: InputDecoration(
+                            labelText: 'Nama Pihak Ketiga',
+                            hintText: 'Masukkan nama penerima',
+                            border: const OutlineInputBorder(),
+                            errorText: pihakKetigaError,
+                          ),
+                          onChanged: (_) {
+                            if (pihakKetigaError != null) {
+                              setStateDialog(() => pihakKetigaError = null);
+                            }
+                          },
                         ),
                       ],
-                      selected: {selectedTujuan},
-                      onSelectionChanged: (selection) {
-                        setStateDialog(() {
-                          selectedTujuan = selection.first;
-                          pihakKetigaError = null;
-                        });
-                      },
-                    ),
-                    if (selectedTujuan ==
-                        TujuanTitipLetak.dipindahkanKePihakKetiga) ...[
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: pihakKetigaCtrl,
-                        maxLength: 32,
-                        decoration: InputDecoration(
-                          labelText: 'Nama Pihak Ketiga',
-                          hintText: 'Masukkan nama penerima',
-                          border: const OutlineInputBorder(),
-                          errorText: pihakKetigaError,
-                        ),
-                        onChanged: (_) {
-                          if (pihakKetigaError != null) {
-                            setStateDialog(() => pihakKetigaError = null);
-                          }
+                      _buildDialogDatePickerField(
+                        dialogContext: dialogContext,
+                        minDate: minDate,
+                        selectedDate: selectedTanggalAmbil,
+                        labelText: 'Tanggal Pengambilan',
+                        placeholderText: 'Pilih tanggal pengambilan',
+                        errorText: dateError,
+                        onPicked: (date) {
+                          setStateDialog(() {
+                            selectedTanggalAmbil = date;
+                            dateError = null;
+                          });
                         },
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    _buildDialogDatePickerField(
-                      dialogContext: dialogContext,
-                      minDate: minDate,
-                      selectedDate: selectedTanggalAmbil,
-                      labelText: 'Tanggal Pengambilan',
-                      placeholderText: 'Pilih tanggal pengambilan',
-                      errorText: dateError,
-                      onPicked: (date) {
-                        setStateDialog(() {
-                          selectedTanggalAmbil = date;
-                          dateError = null;
-                        });
-                      },
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text('Batal'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    String? namaPihakKetiga;
-                    bool hasError = false;
-                    if (selectedTujuan ==
-                        TujuanTitipLetak.dipindahkanKePihakKetiga) {
-                      namaPihakKetiga = _autoFormatText(pihakKetigaCtrl.text);
-                      if (namaPihakKetiga.isEmpty) {
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Batal'),
+                  ),
+                  FilledButton(
+                    onPressed: () {
+                      String? namaPihakKetiga;
+                      bool hasError = false;
+                      if (selectedTujuan ==
+                          TujuanTitipLetak.dipindahkanKePihakKetiga) {
+                        namaPihakKetiga = _autoFormatText(pihakKetigaCtrl.text);
+                        if (namaPihakKetiga.isEmpty) {
+                          hasError = true;
+                          setStateDialog(() {
+                            pihakKetigaError =
+                                'Isi nama pihak ketiga terlebih dahulu';
+                          });
+                        }
+                      }
+                      final missingDate = selectedTanggalAmbil == null;
+                      final isBeforeTitip =
+                          selectedTanggalAmbil != null &&
+                          DateTime(
+                            selectedTanggalAmbil!.year,
+                            selectedTanggalAmbil!.month,
+                            selectedTanggalAmbil!.day,
+                          ).isBefore(minDate);
+                      if (missingDate || isBeforeTitip) {
                         hasError = true;
                         setStateDialog(() {
-                          pihakKetigaError =
-                              'Isi nama pihak ketiga terlebih dahulu';
+                          dateError = missingDate
+                              ? 'Pilih tanggal pengambilan terlebih dahulu'
+                              : 'Tanggal pengambilan tidak boleh sebelum tanggal titip';
                         });
                       }
-                    }
-                    final missingDate = selectedTanggalAmbil == null;
-                    final isBeforeTitip =
-                        selectedTanggalAmbil != null &&
-                        DateTime(
-                          selectedTanggalAmbil!.year,
-                          selectedTanggalAmbil!.month,
-                          selectedTanggalAmbil!.day,
-                        ).isBefore(minDate);
-                    if (missingDate || isBeforeTitip) {
-                      hasError = true;
-                      setStateDialog(() {
-                        dateError = missingDate
-                            ? 'Pilih tanggal pengambilan terlebih dahulu'
-                            : 'Tanggal pengambilan tidak boleh sebelum tanggal titip';
-                      });
-                    }
-                    if (hasError) return;
+                      if (hasError) return;
 
-                    Navigator.pop(dialogContext, (
-                      tujuan: selectedTujuan,
-                      pihak: namaPihakKetiga,
-                      tanggal: selectedTanggalAmbil!,
-                    ));
-                  },
-                  child: const Text('Simpan'),
-                ),
-              ],
+                      Navigator.pop(dialogContext, (
+                        tujuan: selectedTujuan,
+                        pihak: namaPihakKetiga,
+                        tanggal: selectedTanggalAmbil!,
+                      ));
+                    },
+                    child: const Text('Simpan'),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
+        );
 
     if (result == null || !mounted) return;
 
@@ -2278,9 +2296,7 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
           result.tujuan != TujuanTitipLetak.dipindahkanKePihakKetiga,
       tanggalAmbil: result.tanggal,
     );
-    ref
-        .read(titipBarangControllerProvider.notifier)
-        .updateTitipBarang(updated);
+    ref.read(titipBarangControllerProvider.notifier).updateTitipBarang(updated);
   }
 
   Future<void> _konfirmasiHapus(
@@ -2547,7 +2563,10 @@ class _TitipScreenState extends ConsumerState<TitipScreen> {
                   ),
                 ),
                 actions: [
-                  TextButton(onPressed: prosesBatal, child: const Text('Batal')),
+                  TextButton(
+                    onPressed: prosesBatal,
+                    child: const Text('Batal'),
+                  ),
                   FilledButton(
                     onPressed: hasInput()
                         ? () {

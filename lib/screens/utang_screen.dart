@@ -6,10 +6,10 @@ import '../controllers/utang_piutang_controller.dart';
 import '../models/utang_piutang_model.dart';
 import '../controllers/akun_controller.dart';
 import '../models/akun_model.dart';
-import '../utils/app_typography.dart';
 import '../utils/currency_format.dart';
 import '../utils/dialog_controller_scope.dart';
 import '../utils/monthly_freeze_guard.dart';
+import '../widgets/collapsing_sliver_app_bar.dart';
 import 'analisa_utang_screen.dart';
 import 'capaian_bulan_lalu_screen.dart';
 import 'form_utang_piutang.dart';
@@ -81,12 +81,11 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
     final nowMonth = DateTime(DateTime.now().year, DateTime.now().month);
     final selectedMonthKey = DateTime(selectedMonth.year, selectedMonth.month);
     final isCurrentMonth = selectedMonthKey == nowMonth;
-    final availableMonths =
-        {
-          nowMonth,
-          selectedMonthKey,
-          ...allUtang.map((e) => DateTime(e.waktu.year, e.waktu.month)),
-        }.toList()..sort((a, b) => b.compareTo(a));
+    final availableMonths = {
+      nowMonth,
+      selectedMonthKey,
+      ...allUtang.map((e) => DateTime(e.waktu.year, e.waktu.month)),
+    }.toList()..sort((a, b) => b.compareTo(a));
     final displayMonth =
         '${bulanMap[selectedMonthKey.month]} ${selectedMonthKey.year}';
     final appBarTitle = 'Utang Piutang $displayMonth';
@@ -97,510 +96,526 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
     );
     final hasActiveFilter = isFilterActive;
 
+    final sliverAppBar = CollapsingSliverAppBar(
+      title: appBarTitle,
+      expandedTitle: 'Utang Piutang',
+      subtitle: hasActiveFilter ? 'Filter aktif' : null,
+      subtitleColor: rootColorScheme.primary,
+    );
+
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              appBarTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.appBarHeadingStyle,
+      body: state.when(
+        loading: () => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
             ),
-            if (hasActiveFilter)
-              Text(
-                'Filter aktif',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: rootColorScheme.primary,
-                ),
-              ),
           ],
         ),
-      ),
-      body: SafeArea(
-        child: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, stack) => Center(child: Text('Error: $err')),
-          data: (listData) {
-            // 1. Terapkan Cakupan Murni 1 Bulan (identik dengan Transaksi & Tukar Uang)
-            var filteredList = listData
-                .where(
-                  (e) =>
-                      e.waktu.year == selectedMonthKey.year &&
-                      e.waktu.month == selectedMonthKey.month,
-                )
-                .toList();
+        error: (err, stack) => CustomScrollView(
+          slivers: [
+            sliverAppBar,
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: Text('Error: $err')),
+            ),
+          ],
+        ),
+        data: (listData) {
+          // 1. Terapkan Cakupan Murni 1 Bulan (identik dengan Transaksi & Tukar Uang)
+          var filteredList = listData
+              .where(
+                (e) =>
+                    e.waktu.year == selectedMonthKey.year &&
+                    e.waktu.month == selectedMonthKey.month,
+              )
+              .toList();
 
-            // 2. Terapkan Filter Kriteria (hanya pada cakupan murni 1 bulan)
-            if (isFilterActive) {
-              if (filterTipe != null) {
-                filteredList = filteredList
-                    .where((e) => e.tipe == filterTipe)
-                    .toList();
-              }
-              if (filterStatusLunas != null) {
-                filteredList = filteredList
-                    .where((e) => e.isLunas == filterStatusLunas)
-                    .toList();
-              }
-              if (filterNamaPihak != null && filterNamaPihak.isNotEmpty) {
-                final targetNama = filterNamaPihak.trim().toLowerCase();
-                filteredList = filteredList
+          // 2. Terapkan Filter Kriteria (hanya pada cakupan murni 1 bulan)
+          if (isFilterActive) {
+            if (filterTipe != null) {
+              filteredList = filteredList
+                  .where((e) => e.tipe == filterTipe)
+                  .toList();
+            }
+            if (filterStatusLunas != null) {
+              filteredList = filteredList
+                  .where((e) => e.isLunas == filterStatusLunas)
+                  .toList();
+            }
+            if (filterNamaPihak != null && filterNamaPihak.isNotEmpty) {
+              final targetNama = filterNamaPihak.trim().toLowerCase();
+              filteredList = filteredList
+                  .where(
+                    (e) => e.pihakTerkait.trim().toLowerCase() == targetNama,
+                  )
+                  .toList();
+            }
+            if (filterKataKunci.isNotEmpty) {
+              final query = filterKataKunci.toLowerCase();
+              filteredList = filteredList
+                  .where((e) => e.catatan.toLowerCase().contains(query))
+                  .toList();
+            }
+            if (filterAkunId != null) {
+              filteredList = filteredList
+                  .where((e) => e.akunId == filterAkunId)
+                  .toList();
+            }
+          }
+
+          // 3. Riwayat belum lunas dari bulan-bulan sebelumnya (terpisah dari filter 1 bulan)
+          final carryOverList = (isCurrentMonth && !hasActiveFilter)
+              ? (listData
                     .where(
-                      (e) => e.pihakTerkait.trim().toLowerCase() == targetNama,
+                      (e) =>
+                          !e.isLunas &&
+                          DateTime(
+                            e.waktu.year,
+                            e.waktu.month,
+                          ).isBefore(selectedMonthKey),
                     )
-                    .toList();
-              }
-              if (filterKataKunci.isNotEmpty) {
-                final query = filterKataKunci.toLowerCase();
-                filteredList = filteredList
-                    .where((e) => e.catatan.toLowerCase().contains(query))
-                    .toList();
-              }
-              if (filterAkunId != null) {
-                filteredList = filteredList
-                    .where((e) => e.akunId == filterAkunId)
-                    .toList();
-              }
-            }
+                    .toList()
+                  ..sort((a, b) => b.waktu.compareTo(a.waktu)))
+              : <UtangPiutangModel>[];
 
-            // 3. Riwayat belum lunas dari bulan-bulan sebelumnya (terpisah dari filter 1 bulan)
-            final carryOverList = (isCurrentMonth && !hasActiveFilter)
-                ? (listData
-                      .where(
-                        (e) =>
-                            !e.isLunas &&
-                            DateTime(
-                              e.waktu.year,
-                              e.waktu.month,
-                            ).isBefore(selectedMonthKey),
-                      )
-                      .toList()
-                    ..sort((a, b) => b.waktu.compareTo(a.waktu)))
-                : <UtangPiutangModel>[];
+          // 4. Urutkan berdasarkan waktu (terbaru di atas)
+          filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
 
-            // 4. Urutkan berdasarkan waktu (terbaru di atas)
-            filteredList.sort((a, b) => b.waktu.compareTo(a.waktu));
+          String formatHeadingTanggal(DateTime dt) {
+            const hariMap = [
+              '',
+              'Senin',
+              'Selasa',
+              'Rabu',
+              'Kamis',
+              'Jumat',
+              'Sabtu',
+              'Minggu',
+            ];
+            return '${hariMap[dt.weekday]}, ${dt.day.toString().padLeft(2, '0')} ${bulanMap[dt.month]} ${dt.year}';
+          }
 
-            String formatHeadingTanggal(DateTime dt) {
-              const hariMap = [
-                '',
-                'Senin',
-                'Selasa',
-                'Rabu',
-                'Kamis',
-                'Jumat',
-                'Sabtu',
-                'Minggu',
-              ];
-              return '${hariMap[dt.weekday]}, ${dt.day.toString().padLeft(2, '0')} ${bulanMap[dt.month]} ${dt.year}';
-            }
+          // 5. Bangun Layout Grid
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final mediaPadding = MediaQuery.paddingOf(context);
+              final w = (constraints.maxWidth - mediaPadding.horizontal).clamp(
+                0.0,
+                double.infinity,
+              );
+              final minBodyHeight = CollapsingSliverAppBar.minBodyHeightFor(
+                context,
+                viewportHeight: constraints.maxHeight,
+                mediaPadding: mediaPadding,
+              );
+              final isDesktop = w > 1000;
+              final isTablet = w > 600 && w <= 1000;
+              final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
 
-            // 5. Bangun Layout Grid
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final w = constraints.maxWidth;
-                final isDesktop = w > 1000;
-                final isTablet = w > 600 && w <= 1000;
-                final crossAxisCount = isDesktop ? 4 : (isTablet ? 2 : 1);
+              int countUtang = 0;
+              int countPiutang = 0;
 
-                int countUtang = 0;
-                int countPiutang = 0;
-
-                for (var item in filteredList) {
-                  if (item.tipe == TipeUtangPiutang.utang) {
-                    countUtang++;
-                  } else if (item.tipe == TipeUtangPiutang.piutang) {
-                    countPiutang++;
-                  }
+              for (var item in filteredList) {
+                if (item.tipe == TipeUtangPiutang.utang) {
+                  countUtang++;
+                } else if (item.tipe == TipeUtangPiutang.piutang) {
+                  countPiutang++;
                 }
+              }
 
-                // Kelompokkan data bulan terpilih per tanggal
-                final Map<String, List<UtangPiutangModel>> groupedData = {};
-                for (var item in filteredList) {
-                  final dateKey =
-                      '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
-                  groupedData.putIfAbsent(dateKey, () => []).add(item);
-                }
+              // Kelompokkan data bulan terpilih per tanggal
+              final Map<String, List<UtangPiutangModel>> groupedData = {};
+              for (var item in filteredList) {
+                final dateKey =
+                    '${item.waktu.year}-${item.waktu.month}-${item.waktu.day}';
+                groupedData.putIfAbsent(dateKey, () => []).add(item);
+              }
 
-                Widget buildGroupCard({
-                  required String heading,
-                  required List<UtangPiutangModel> items,
-                }) {
-                  return SliverToBoxAdapter(
+              Widget buildGroupCard({
+                required String heading,
+                required List<UtangPiutangModel> items,
+              }) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
+                  child: Card.filled(
+                    margin: EdgeInsets.zero,
+                    color: rootColorScheme.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 15, 8, 2),
-                      child: Card.filled(
-                        margin: EdgeInsets.zero,
-                        color: rootColorScheme.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Padding(
-                          padding: const EdgeInsets.all(7),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
-                                child: Text(
-                                  heading,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                    color: rootColorScheme.onSurfaceVariant,
-                                  ),
-                                ),
+                      padding: const EdgeInsets.all(7),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+                            child: Text(
+                              heading,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: rootColorScheme.onSurfaceVariant,
                               ),
-                              if (crossAxisCount == 1)
-                                for (int i = 0; i < items.length; i++) ...[
-                                  if (i > 0) const SizedBox(height: 8),
-                                  _buildUtangCard(
-                                    context: context,
-                                    item: items[i],
-                                    akunList: akunList,
-                                    isBeku:
-                                        items[i].isLunas &&
-                                        MonthlyFreezeGuard.isFrozen(
-                                          items[i].waktu,
-                                        ),
-                                    bulanMap: bulanMap,
-                                  ),
-                                ]
-                              else
-                                for (
-                                  int rowIndex = 0;
-                                  rowIndex <
-                                      (items.length + crossAxisCount - 1) ~/
-                                          crossAxisCount;
-                                  rowIndex++
-                                ) ...[
-                                  if (rowIndex > 0) const SizedBox(height: 8),
-                                  Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        int c = 0;
-                                        c < crossAxisCount;
-                                        c++
-                                      ) ...[
-                                        if (c > 0) const SizedBox(width: 8),
-                                        Expanded(
-                                          child:
-                                              (rowIndex * crossAxisCount + c) <
-                                                  items.length
-                                              ? _buildUtangCard(
-                                                  context: context,
-                                                  item:
-                                                      items[rowIndex *
+                            ),
+                          ),
+                          if (crossAxisCount == 1)
+                            for (int i = 0; i < items.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 8),
+                              _buildUtangCard(
+                                context: context,
+                                item: items[i],
+                                akunList: akunList,
+                                isBeku:
+                                    items[i].isLunas &&
+                                    MonthlyFreezeGuard.isFrozen(items[i].waktu),
+                                bulanMap: bulanMap,
+                              ),
+                            ]
+                          else
+                            for (
+                              int rowIndex = 0;
+                              rowIndex <
+                                  (items.length + crossAxisCount - 1) ~/
+                                      crossAxisCount;
+                              rowIndex++
+                            ) ...[
+                              if (rowIndex > 0) const SizedBox(height: 8),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (int c = 0; c < crossAxisCount; c++) ...[
+                                    if (c > 0) const SizedBox(width: 8),
+                                    Expanded(
+                                      child:
+                                          (rowIndex * crossAxisCount + c) <
+                                              items.length
+                                          ? _buildUtangCard(
+                                              context: context,
+                                              item:
+                                                  items[rowIndex *
+                                                          crossAxisCount +
+                                                      c],
+                                              akunList: akunList,
+                                              isBeku:
+                                                  items[rowIndex *
                                                               crossAxisCount +
-                                                          c],
-                                                  akunList: akunList,
-                                                  isBeku:
-                                                      items[rowIndex *
-                                                                  crossAxisCount +
-                                                              c]
-                                                          .isLunas &&
-                                                      MonthlyFreezeGuard.isFrozen(
-                                                        items[rowIndex *
+                                                          c]
+                                                      .isLunas &&
+                                                  MonthlyFreezeGuard.isFrozen(
+                                                    items[rowIndex *
                                                                 crossAxisCount +
                                                             c]
-                                                            .waktu,
-                                                      ),
-                                                  bulanMap: bulanMap,
-                                                )
-                                              : const SizedBox.shrink(),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                                                        .waktu,
+                                                  ),
+                                              bulanMap: bulanMap,
+                                            )
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
                                 ],
+                              ),
                             ],
-                          ),
-                        ),
+                        ],
                       ),
                     ),
-                  );
-                }
+                  ),
+                );
+              }
 
-                return CustomScrollView(
-                  slivers: [
-                      if (carryOverList.isNotEmpty)
-                        buildGroupCard(
-                          heading: 'Belum Lunas (Bulan Sebelumnya)',
-                          items: carryOverList,
-                        ),
-                      for (final entry in groupedData.entries)
-                        buildGroupCard(
-                          heading: formatHeadingTanggal(
-                            entry.value.first.waktu,
-                          ),
-                          items: entry.value,
-                        ),
-                      if (filteredList.isNotEmpty)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              24,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              clipBehavior: Clip.antiAlias,
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const AnalisaUtangScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16.0),
-                                  child: Column(
-                                    children: [
-                                      const Text(
-                                        'Ringkasan Jumlah Catatan',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
+              return CustomScrollView(
+                physics: CollapsingSliverAppBar.physicsFor(context),
+                slivers: [
+                  sliverAppBar,
+                  SliverSafeArea(
+                    top: false,
+                    sliver: SliverToBoxAdapter(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minBodyHeight),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (carryOverList.isNotEmpty)
+                              buildGroupCard(
+                                heading: 'Belum Lunas (Bulan Sebelumnya)',
+                                items: carryOverList,
+                              ),
+                            for (final entry in groupedData.entries)
+                              buildGroupCard(
+                                heading: formatHeadingTanggal(
+                                  entry.value.first.waktu,
+                                ),
+                                items: entry.value,
+                              ),
+                            if (filteredList.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const AnalisaUtangScreen(),
                                         ),
-                                      ),
-                                      const SizedBox(height: 16),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceEvenly,
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(16.0),
+                                      child: Column(
                                         children: [
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                const Icon(
-                                                  Icons.arrow_downward,
-                                                  color: Colors.orange,
-                                                ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  '$countUtang Utang',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                                ),
-                                              ],
+                                          const Text(
+                                            'Ringkasan Jumlah Catatan',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Column(
-                                              children: [
-                                                const Icon(
-                                                  Icons.arrow_upward,
-                                                  color: Colors.blue,
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceEvenly,
+                                            children: [
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.arrow_downward,
+                                                      color: Colors.orange,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countUtang Utang',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                const SizedBox(height: 4),
-                                                Text(
-                                                  '$countPiutang Piutang',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.arrow_upward,
+                                                      color: Colors.blue,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      '$countPiutang Piutang',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ],
-                                            ),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (hasActiveFilter)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              24,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.search_off_rounded,
-                                      size: 36,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Tidak ada data yang cocok',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Coba ubah atau hapus filter yang sedang aktif.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
+                              )
+                            else if (hasActiveFilter)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
                                 ),
-                              ),
-                            ),
-                          ),
-                        )
-                      else if (isCurrentMonth && DateTime.now().day == 1)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              24,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              clipBehavior: Clip.antiAlias,
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const CapaianBulanLaluScreen(),
-                                    ),
-                                  );
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20.0),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.celebration_rounded,
-                                        size: 36,
-                                        color: rootColorScheme.primary,
-                                      ),
-                                      const SizedBox(height: 10),
-                                      const Text(
-                                        'Telah Masuk Bulan Baru',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        'Belum ada catatan utang & piutang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.search_off_rounded,
+                                          size: 36,
                                           color:
                                               rootColorScheme.onSurfaceVariant,
                                         ),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Row(
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Tidak ada data yang cocok',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Coba ubah atau hapus filter yang sedang aktif.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (isCurrentMonth && DateTime.now().day == 1)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  clipBehavior: Clip.antiAlias,
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const CapaianBulanLaluScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(20.0),
+                                      child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Text(
-                                            'Lihat Capaian Bulan Lalu',
+                                          Icon(
+                                            Icons.celebration_rounded,
+                                            size: 36,
+                                            color: rootColorScheme.primary,
+                                          ),
+                                          const SizedBox(height: 10),
+                                          const Text(
+                                            'Telah Masuk Bulan Baru',
+                                            textAlign: TextAlign.center,
                                             style: TextStyle(
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: rootColorScheme.primary,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.bold,
                                             ),
                                           ),
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            Icons.arrow_forward_rounded,
-                                            size: 16,
-                                            color: rootColorScheme.primary,
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Belum ada catatan utang & piutang di bulan ini. Ketuk kotak ini untuk melihat Capaian Bulan Lalu.',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              color: rootColorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Lihat Capaian Bulan Lalu',
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color:
+                                                      rootColorScheme.primary,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Icon(
+                                                Icons.arrow_forward_rounded,
+                                                size: 16,
+                                                color: rootColorScheme.primary,
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  24,
+                                  16,
+                                  104,
+                                ),
+                                child: Card.filled(
+                                  color:
+                                      rootColorScheme.surfaceContainerHighest,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.account_balance_wallet_outlined,
+                                          size: 36,
+                                          color:
+                                              rootColorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        const Text(
+                                          'Belum ada catatan utang & piutang',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Tambahkan catatan baru melalui tombol + di bawah.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: rootColorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                        )
-                      else
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              24,
-                              16,
-                              104,
-                            ),
-                            child: Card.filled(
-                              color: rootColorScheme.surfaceContainerHighest,
-                              child: Padding(
-                                padding: const EdgeInsets.all(20.0),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.account_balance_wallet_outlined,
-                                      size: 36,
-                                      color: rootColorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    const Text(
-                                      'Belum ada catatan utang & piutang',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Tambahkan catatan baru melalui tombol + di bawah.',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: rootColorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                          ],
                         ),
-                  ],
-                );
-              },
-            );
-          },
-        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
       floatingActionButton: Padding(
         padding: EdgeInsets.only(
@@ -634,9 +649,9 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                         height: 56,
                         child: Icon(
                           Icons.arrow_back_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -678,9 +693,9 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                               ? Theme.of(context).colorScheme.primary
                               : (isBulanBeku
                                     ? Colors.blueGrey
-                                    : Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant),
+                                    : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant),
                         ),
                         const SizedBox(width: 12),
                         Text(
@@ -714,9 +729,9 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                           Icon(
                             Icons.calendar_month_rounded,
                             size: 20,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSecondaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -724,9 +739,9 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSecondaryContainer,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSecondaryContainer,
                             ),
                           ),
                         ],
@@ -740,9 +755,8 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                 Tooltip(
                   message: 'Filter',
                   child: Material(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.12),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.12),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
@@ -752,9 +766,8 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                       height: 56,
                       child: Icon(
                         Icons.filter_alt_rounded,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.38),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.38),
                       ),
                     ),
                   ),
@@ -839,9 +852,9 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                           backgroundColor: Colors.orange.shade700,
                           child: Icon(
                             Icons.filter_alt_rounded,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onTertiaryContainer,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onTertiaryContainer,
                           ),
                         ),
                       ),
@@ -865,9 +878,9 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                         height: 56,
                         child: Icon(
                           Icons.filter_alt_rounded,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSecondaryContainer,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSecondaryContainer,
                         ),
                       ),
                     ),
@@ -1323,57 +1336,57 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
                         );
                       }
                     },
-                      itemBuilder: (context) => [
-                        if (!item.isLunas)
-                          const PopupMenuItem(
-                            value: 'pelunasan',
-                            child: Row(
-                              children: [
-                                Icon(Icons.check_circle_outline, size: 18),
-                                SizedBox(width: 8),
-                                Text('Pelunasan'),
-                              ],
-                            ),
-                          ),
-                        if (!item.isLunas)
-                          const PopupMenuItem(
-                            value: 'edit',
-                            child: Row(
-                              children: [
-                                Icon(Icons.edit_outlined, size: 18),
-                                SizedBox(width: 8),
-                                Text('Edit'),
-                              ],
-                            ),
-                          ),
-                        if (item.isLunas)
-                          const PopupMenuItem(
-                            value: 'batal_lunas',
-                            child: Row(
-                              children: [
-                                Icon(Icons.undo_rounded, size: 18),
-                                SizedBox(width: 8),
-                                Text('Batal Lunas'),
-                              ],
-                            ),
-                          ),
+                    itemBuilder: (context) => [
+                      if (!item.isLunas)
                         const PopupMenuItem(
-                          value: 'hapus',
+                          value: 'pelunasan',
                           child: Row(
                             children: [
-                              Icon(
-                                Icons.delete_outline,
-                                size: 18,
-                                color: Colors.red,
-                              ),
+                              Icon(Icons.check_circle_outline, size: 18),
                               SizedBox(width: 8),
-                              Text('Hapus', style: TextStyle(color: Colors.red)),
+                              Text('Pelunasan'),
                             ],
                           ),
                         ),
-                      ],
-                    ),
+                      if (!item.isLunas)
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              Icon(Icons.edit_outlined, size: 18),
+                              SizedBox(width: 8),
+                              Text('Edit'),
+                            ],
+                          ),
+                        ),
+                      if (item.isLunas)
+                        const PopupMenuItem(
+                          value: 'batal_lunas',
+                          child: Row(
+                            children: [
+                              Icon(Icons.undo_rounded, size: 18),
+                              SizedBox(width: 8),
+                              Text('Batal Lunas'),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuItem(
+                        value: 'hapus',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              size: 18,
+                              color: Colors.red,
+                            ),
+                            SizedBox(width: 8),
+                            Text('Hapus', style: TextStyle(color: Colors.red)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                ),
                 if (item.isLunas)
                   Padding(
                     padding: const EdgeInsets.only(left: 2, right: 2),
@@ -1497,9 +1510,7 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
     return Card.filled(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       color: cardBackgroundColor,
       child: item.isLunas
           ? InkWell(
@@ -1843,230 +1854,239 @@ class _UtangScreenState extends ConsumerState<UtangScreen> {
           controllers: [kataCtrl],
           child: StatefulBuilder(
             builder: (contextState, setStateDialog) {
-            bool hasInput() {
-              return tempTipe != null ||
-                  tempStatusLunas != null ||
-                  tempNamaPihak != null ||
-                  tempAkunId != null ||
-                  tempKataKunci.trim().isNotEmpty;
-            }
-
-            bool hasChanged() {
-              return tempTipe != initialTipe ||
-                  tempStatusLunas != initialStatusLunas ||
-                  tempNamaPihak != initialNamaPihak ||
-                  tempAkunId != initialAkunId ||
-                  tempKataKunci != initialKataKunci;
-            }
-
-            Future<void> prosesBatal() async {
-              if (hasChanged()) {
-                final confirm = await showDialog<bool>(
-                  context: dialogContext,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Batalkan Perubahan?'),
-                    content: const Text(
-                      'Anda memiliki perubahan filter yang belum diterapkan. Buang perubahan?',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Lanjut Edit'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Buang'),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirm == true && dialogContext.mounted) {
-                  Navigator.pop(dialogContext);
-                }
-              } else {
-                Navigator.pop(dialogContext);
+              bool hasInput() {
+                return tempTipe != null ||
+                    tempStatusLunas != null ||
+                    tempNamaPihak != null ||
+                    tempAkunId != null ||
+                    tempKataKunci.trim().isNotEmpty;
               }
-            }
 
-            final sortedAkunList = [...akunList]
-              ..sort(
-                (a, b) => a.nama.toLowerCase().compareTo(b.nama.toLowerCase()),
-              );
-            final validTempAkunId = sortedAkunList.any((a) => a.id == tempAkunId)
-                ? tempAkunId
-                : null;
+              bool hasChanged() {
+                return tempTipe != initialTipe ||
+                    tempStatusLunas != initialStatusLunas ||
+                    tempNamaPihak != initialNamaPihak ||
+                    tempAkunId != initialAkunId ||
+                    tempKataKunci != initialKataKunci;
+              }
 
-            return PopScope<void>(
-              canPop: !hasChanged(),
-              onPopInvokedWithResult: (bool didPop, void result) async {
-                if (didPop) return;
-                await prosesBatal();
-              },
-              child: AlertDialog(
-                title: const Text('Filter Utang Piutang'),
-                content: SizedBox(
-                  width: 400,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        DropdownButtonFormField<TipeUtangPiutang>(
-                          isExpanded: true,
-                          initialValue: tempTipe,
-                          decoration: const InputDecoration(
-                            labelText: 'Jenis Transaksi',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: TipeUtangPiutang.piutang,
-                              child: Text(
-                                'Piutang',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: TipeUtangPiutang.utang,
-                              child: Text(
-                                'Utang',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                          onChanged: (val) =>
-                              setStateDialog(() => tempTipe = val),
+              Future<void> prosesBatal() async {
+                if (hasChanged()) {
+                  final confirm = await showDialog<bool>(
+                    context: dialogContext,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Batalkan Perubahan?'),
+                      content: const Text(
+                        'Anda memiliki perubahan filter yang belum diterapkan. Buang perubahan?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Lanjut Edit'),
                         ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<bool>(
-                          isExpanded: true,
-                          initialValue: tempStatusLunas,
-                          decoration: const InputDecoration(
-                            labelText: 'Status Pelunasan',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: false,
-                              child: Text(
-                                'Belum Lunas',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: true,
-                              child: Text(
-                                'Lunas',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                          onChanged: (val) =>
-                              setStateDialog(() => tempStatusLunas = val),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: tempNamaPihak,
-                          decoration: const InputDecoration(
-                            labelText: 'Nama Pihak',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: daftarNama
-                              .map(
-                                (nama) => DropdownMenuItem<String>(
-                                  value: nama,
-                                  child: Text(
-                                    nama,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) =>
-                              setStateDialog(() => tempNamaPihak = val),
-                        ),
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: validTempAkunId,
-                          decoration: const InputDecoration(
-                            labelText: 'Pilih Akun',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: sortedAkunList
-                              .map(
-                                (a) => DropdownMenuItem(
-                                  value: a.id,
-                                  child: Text(
-                                    a.nama,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) =>
-                              setStateDialog(() => tempAkunId = val),
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: kataCtrl,
-                          maxLength: 64,
-                          decoration: const InputDecoration(
-                            labelText: 'Catatan',
-                            prefixIcon: Icon(Icons.search),
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (val) =>
-                              setStateDialog(() => tempKataKunci = val),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('Buang'),
                         ),
                       ],
                     ),
+                  );
+                  if (confirm == true && dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                } else {
+                  Navigator.pop(dialogContext);
+                }
+              }
+
+              final sortedAkunList = [...akunList]
+                ..sort(
+                  (a, b) =>
+                      a.nama.toLowerCase().compareTo(b.nama.toLowerCase()),
+                );
+              final validTempAkunId =
+                  sortedAkunList.any((a) => a.id == tempAkunId)
+                  ? tempAkunId
+                  : null;
+
+              return PopScope<void>(
+                canPop: !hasChanged(),
+                onPopInvokedWithResult: (bool didPop, void result) async {
+                  if (didPop) return;
+                  await prosesBatal();
+                },
+                child: AlertDialog(
+                  title: const Text('Filter Utang Piutang'),
+                  content: SizedBox(
+                    width: 400,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          DropdownButtonFormField<TipeUtangPiutang>(
+                            isExpanded: true,
+                            initialValue: tempTipe,
+                            decoration: const InputDecoration(
+                              labelText: 'Jenis Transaksi',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: TipeUtangPiutang.piutang,
+                                child: Text(
+                                  'Piutang',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: TipeUtangPiutang.utang,
+                                child: Text(
+                                  'Utang',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                            onChanged: (val) =>
+                                setStateDialog(() => tempTipe = val),
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<bool>(
+                            isExpanded: true,
+                            initialValue: tempStatusLunas,
+                            decoration: const InputDecoration(
+                              labelText: 'Status Pelunasan',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: false,
+                                child: Text(
+                                  'Belum Lunas',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: true,
+                                child: Text(
+                                  'Lunas',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                            onChanged: (val) =>
+                                setStateDialog(() => tempStatusLunas = val),
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: tempNamaPihak,
+                            decoration: const InputDecoration(
+                              labelText: 'Nama Pihak',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: daftarNama
+                                .map(
+                                  (nama) => DropdownMenuItem<String>(
+                                    value: nama,
+                                    child: Text(
+                                      nama,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) =>
+                                setStateDialog(() => tempNamaPihak = val),
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: validTempAkunId,
+                            decoration: const InputDecoration(
+                              labelText: 'Pilih Akun',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: sortedAkunList
+                                .map(
+                                  (a) => DropdownMenuItem(
+                                    value: a.id,
+                                    child: Text(
+                                      a.nama,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) =>
+                                setStateDialog(() => tempAkunId = val),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: kataCtrl,
+                            maxLength: 64,
+                            decoration: const InputDecoration(
+                              labelText: 'Catatan',
+                              prefixIcon: Icon(Icons.search),
+                              border: OutlineInputBorder(),
+                            ),
+                            onChanged: (val) =>
+                                setStateDialog(() => tempKataKunci = val),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
+                  actions: [
+                    TextButton(
+                      onPressed: prosesBatal,
+                      child: const Text('Batal'),
+                    ),
+                    FilledButton(
+                      onPressed: hasInput()
+                          ? () {
+                              Navigator.pop(dialogContext);
+
+                              ref.read(utangFilterTipeProvider.notifier).state =
+                                  tempTipe;
+                              ref
+                                      .read(
+                                        utangFilterNamaPihakProvider.notifier,
+                                      )
+                                      .state =
+                                  tempNamaPihak;
+                              ref
+                                  .read(utangFilterKataKunciProvider.notifier)
+                                  .state = tempKataKunci
+                                  .trim();
+                              ref
+                                      .read(utangFilterAkunIdProvider.notifier)
+                                      .state =
+                                  tempAkunId;
+                              ref
+                                      .read(
+                                        utangFilterStatusLunasProvider.notifier,
+                                      )
+                                      .state =
+                                  tempStatusLunas;
+
+                              ref
+                                      .read(
+                                        utangIsFilterActiveProvider.notifier,
+                                      )
+                                      .state =
+                                  tempTipe != null ||
+                                  tempStatusLunas != null ||
+                                  tempNamaPihak != null ||
+                                  tempAkunId != null ||
+                                  tempKataKunci.trim().isNotEmpty;
+                            }
+                          : null,
+                      child: const Text('Terapkan'),
+                    ),
+                  ],
                 ),
-                actions: [
-                  TextButton(onPressed: prosesBatal, child: const Text('Batal')),
-                  FilledButton(
-                    onPressed: hasInput()
-                        ? () {
-                            Navigator.pop(dialogContext);
-
-                            ref.read(utangFilterTipeProvider.notifier).state =
-                                tempTipe;
-                            ref
-                                    .read(utangFilterNamaPihakProvider.notifier)
-                                    .state =
-                                tempNamaPihak;
-                            ref
-                                    .read(utangFilterKataKunciProvider.notifier)
-                                    .state =
-                                tempKataKunci.trim();
-                            ref
-                                    .read(utangFilterAkunIdProvider.notifier)
-                                    .state =
-                                tempAkunId;
-                            ref
-                                    .read(
-                                      utangFilterStatusLunasProvider.notifier,
-                                    )
-                                    .state =
-                                tempStatusLunas;
-
-                            ref
-                                    .read(utangIsFilterActiveProvider.notifier)
-                                    .state =
-                                tempTipe != null ||
-                                tempStatusLunas != null ||
-                                tempNamaPihak != null ||
-                                tempAkunId != null ||
-                                tempKataKunci.trim().isNotEmpty;
-                          }
-                        : null,
-                    child: const Text('Terapkan'),
-                  ),
-                ],
-              ),
-            );
-          },
+              );
+            },
           ),
         );
       },
